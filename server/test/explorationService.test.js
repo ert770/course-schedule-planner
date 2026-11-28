@@ -650,3 +650,46 @@ describe('XS10 三種相近程度與門檻（ADR-035）', () => {
     assert.equal(item.semanticMatch.parts.description, null);
   });
 });
+
+// 2026-11-28：非系所班級（應用外語選修、學院綜合班、學分學程）開的選修也能當系外探索候選；
+// 起點選單依修課紀錄分成必修、選修、通識、系外。
+describe('XS11 非系所班級與起點分類', () => {
+  const fav = [history('IECS3059', '人工智慧導論', 90)];
+
+  test('XS11a 可修的非系所班級選修列在系外，單位是班級名稱', async () => {
+    const courses = [
+      section('IECS3059', '人工智慧導論', '資訊三合', AI),
+      section('LANG1001', '人工智慧日文', '應用外語選修', AI, { gradeLevel: 0 }),
+      ...fillers(),
+    ];
+    const result = await run(courses, fav);
+    const item = result.outside.items.find(entry => entry.courseCode === 'LANG1001');
+    assert.ok(item, '應用外語選修的課應出現在系外探索');
+    assert.equal(item.unit, '應用外語選修');
+  });
+
+  test('XS11b 體育班級的課不列入', async () => {
+    const courses = [
+      section('IECS3059', '人工智慧導論', '資訊三合', AI),
+      section('PE1001', '人工智慧體適能', '體育選修', AI, { gradeLevel: 0 }),
+      ...fillers(),
+    ];
+    const result = await run(courses, fav);
+    assert.equal(result.outside.items.some(entry => entry.courseCode === 'PE1001'), false);
+  });
+
+  test('XS11c 起點附上分類：必修、選修、通識、系外', async () => {
+    const courses = [section('IECS3059', '人工智慧導論', '資訊三合', AI), ...fillers()];
+    const result = await run(courses, [
+      history('IECS3059', '人工智慧導論', 90),
+      history('IECS3060', '機器學習導論', 90, { requirementType: '選修', graduationCategory: 'elective' }),
+      history('GEK1000', '科技與社會', 90, { requirementType: '選修', graduationCategory: 'general' }),
+      history('SPAN1001', '西班牙文(一)', 90, { requirementType: '選修', graduationCategory: 'external' }),
+    ]);
+    const categoryOf = code => result.favorites.find(item => item.courseCode === code)?.category;
+    assert.equal(categoryOf('IECS3059'), '必修');
+    assert.equal(categoryOf('IECS3060'), '選修');
+    assert.equal(categoryOf('GEK1000'), '通識');
+    assert.equal(categoryOf('SPAN1001'), '系外');
+  });
+});

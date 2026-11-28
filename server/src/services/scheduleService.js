@@ -442,6 +442,12 @@ export async function prepareGenerationInputs(identity, input = {}, options = {}
     { courseReviews, learnedPreference, graduationPlanning, scheduleAvoidances: readScheduleAvoidances(prefs.preferencesJson) }
   );
 
+  // 只要排課限制的呼叫端（課程格「備選」）：不查候選池、不算系外保留名額。
+  // 候選池查詢會走沒有快取的 getAll('courses')（1.4～5 秒），備選用不到（2026-11-28）。
+  if (options.constraintsOnly) {
+    return { candidates: [], mergedConstraints, reviewDataLoaded, externalInterestReservation: null };
+  }
+
   const studentScope = buildStudentScope(mergedConstraints);
 
   const failedRequiredCodes = new Set(getFailedRequiredCourseCodes(prefs.courseHistory));

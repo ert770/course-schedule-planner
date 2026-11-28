@@ -30,3 +30,11 @@ describe('CR1 學分設定', () => {
       .includes('目標學分：22 學分（以最高學分為目標；最低 12）'));
   });
 });
+
+describe('CR2 學分目標', () => {
+  test('使用者設定過學分上限時，排課以最高學分為目標；沒設定時不補到上限', () => {
+    assert.equal(buildScheduleConstraints({}, { scheduleOptions: { maxCredits: 30, minCredits: 9 } }).fillToMaxCredits, true);
+    assert.equal(buildScheduleConstraints({}, { targetCreditsMax: 25, scheduleOptions: {} }).fillToMaxCredits, false);
+    assert.equal(buildScheduleConstraints({}, {}).fillToMaxCredits, false);
+  });
+});

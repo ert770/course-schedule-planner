@@ -65,7 +65,8 @@ export function describeExclusions(excluded) {
 }
 
 export async function findReplacementCandidates(
-  { replaceSectionId, filters = {} }, ctx, { lookupCourses, searchScheduleCourses = searchCoursesForSchedule }
+  { replaceSectionId, filters = {}, excludeSameCourse = false }, ctx,
+  { lookupCourses, searchScheduleCourses = searchCoursesForSchedule }
 ) {
   const current = ctx.planningContext?.currentCourses ?? [];
   const replaceId = Number(replaceSectionId);
@@ -82,8 +83,12 @@ export async function findReplacementCandidates(
     scheduleIds: new Set(scheduleIds),
     removedIds: new Set((ctx.planningContext?.removedCourses ?? []).map(course => Number(course.sectionId))),
     passed: new Set(getPassedCourseCodes(ctx.prefs?.courseHistory ?? [])),
-    // 被換掉的那門本身可以換成同課另一班；其他課的同課班次不算「換一門課」。
-    usedKeys: new Set(others.map(getCourseKey)),
+    // Agent 換課時，被換掉的那門本身可以換成同課另一班；其他課的同課班次不算「換一門課」。
+    // 課程格「備選」（excludeSameCourse）不列同一門課的其他班次（2026-11-28 使用者回報清單裡出現原課）。
+    usedKeys: new Set([
+      ...others.map(getCourseKey),
+      ...(excludeSameCourse && byId.get(replaceId) ? [getCourseKey(byId.get(replaceId))] : []),
+    ]),
     others,
     constraints: buildScheduleConstraints({}, ctx.prefs ?? {}),
   };
@@ -137,7 +142,7 @@ export async function listAlternatives(identity, { sectionId, currentIds }, deps
     studentScope,
     planningContext: { currentCourses: currentIds.map(id => ({ sectionId: Number(id) })), removedCourses: [] },
   };
-  const found = await findReplacementCandidates({ replaceSectionId: sectionId }, ctx, {
+  const found = await findReplacementCandidates({ replaceSectionId: sectionId, excludeSameCourse: true }, ctx, {
     lookupCourses, searchScheduleCourses: searchPool,
   });
   if (found.error) {
@@ -154,8 +159,8 @@ export async function listAlternatives(identity, { sectionId, currentIds }, deps
   // 排課限制與興趣分數同時載入（資料庫往返多，串著跑會讓使用者等十秒以上）。
   // 分數與排課同一套：基礎分、偏好、主題興趣 s_tag，以及啟用中的 s_vec／s_cf。
   const [prepared, tagInterestContext, vectorInterestContext, cfInterestContext] = await Promise.all([
-    // 'keyword' 讓系外保留名額略過 s_vec 計算：下面自己會算一次，不必重複。
-    prepare(identity, {}, { prefs, externalInterestReservationMode: 'keyword' }),
+    // constraintsOnly：只算排課限制，不查候選池（備選自己的候選已經用快取目錄找好）。
+    prepare(identity, {}, { prefs, constraintsOnly: true }),
     loadTag(identity, open, { mode: resolveTagInterestRankingMode(process.env.TAG_INTEREST_RANKING_MODE), prefs }),
     loadVector(identity, prefs, open, { mode: resolveVectorInterestMode(process.env.VECTOR_INTEREST_MODE) }),
     loadCf(identity, prefs, open, { mode: resolveCfInterestMode(process.env.CF_INTEREST_MODE) }),

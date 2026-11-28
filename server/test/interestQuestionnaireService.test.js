@@ -152,6 +152,17 @@ describe('方向卡與單卡追問', () => {
     assert.ok(!first.options.some(option => option.tagId === next.options[0].tagId));
     assert.equal(next.hasMore, false);
   });
+
+  // 2026-11-28：子問題也改成可捲動清單，一次列出這個方向全部主題。
+  test('單卡題 all：一次列出全部主題，沒有下一批', async () => {
+    const direction = { group: 'outside', categoryId: mainByName.get('語言、文學與溝通').id };
+    const { value: request } = validateQuestionRequest({ ...FILTERS, stage: 'card', direction, all: true });
+    assert.equal(request.all, true);
+    const result = await getInterestQuestion(request, { getMenu: fakeMenu({ outside: outsideCourses }), mode: 'fixed' });
+    assert.equal(result.options.length, LANG.length);
+    assert.equal(result.hasMore, false);
+    assert.match(validateQuestionRequest({ ...FILTERS, stage: 'card', direction, all: 1 }).error, /all/u);
+  });
 });
 
 describe('課程主題問答：請求驗證', () => {
@@ -171,6 +182,9 @@ describe('課程主題問答：請求驗證', () => {
     assert.match(validateQuestionRequest({ ...base, stage: 'group', group: 'outside', seenOptionIds: tooMany }).error, /最多/u);
     const ok = validateQuestionRequest({ ...base, stage: 'group', group: 'outside', seenOptionIds: [' a ', 'a'] });
     assert.deepEqual(ok.value.seenOptionIds, ['a']);
+    assert.equal(ok.value.all, false);
+    assert.equal(validateQuestionRequest({ ...base, stage: 'group', group: 'outside', all: true }).value.all, true);
+    assert.match(validateQuestionRequest({ ...base, stage: 'group', group: 'outside', all: 'yes' }).error, /all/u);
   });
 
   test('QN3 detail 的方向去重並保留順序；summary 的 tagIds 必須是字串陣列', () => {
@@ -227,6 +241,14 @@ describe('課程主題問答：stage=group', () => {
     assert.equal(QUESTIONNAIRE_TOPICS_SHOWN_PER_DIRECTION, 6);
     assert.deepEqual(result.options[0].topics, many.slice(0, 6).map(tag => tag.name));
     assert.equal(result.options[0].topicCount, many.length);
+  });
+
+  // 2026-11-28：設定頁改成可捲動清單、拿掉「換一組」，一次要拿全部方向。
+  test('QN5a all：一次回傳全部方向，沒有下一批', async () => {
+    const first = await ask({}, { mode: 'fixed' });
+    const all = await ask({ all: true }, { mode: 'fixed' });
+    assert.equal(all.options.length, first.options.length + 2);
+    assert.equal(all.hasMore, false);
   });
 
   test('QN5 換一組：排除看過的方向，最後一批有幾個回幾個；只有沒有預設文案的才交給語言模型', async () => {

@@ -32,7 +32,7 @@
 #setup-page .setup-content { display: flex; flex-direction: column; gap: 12px; }
 #setup-page .setup-footer { display: block; margin-top: 20px; }
 #setup-page .setup-footer .course-card-action { flex: 0 0 auto; min-height: 42px; }
-.setup-journey-sections { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0 0 16px; padding: 4px; border-radius: 10px; background: var(--bg-secondary); }
+.setup-journey-sections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 0 0 16px; padding: 4px; border-radius: 10px; background: var(--bg-secondary); }
 .setup-journey-sections button { min-height: 39px; padding: 5px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--text-secondary); font: inherit; font-size: .86rem; cursor: pointer; }
 .setup-journey-sections button[aria-current="step"] { border-color: var(--border-color); background: var(--bg-card); color: var(--accent-blue); font-weight: 700; }
 .setup-journey-sections button:disabled { opacity: .55; cursor: default; }

@@ -91,6 +91,8 @@ export function buildScheduleConstraints(input = {}, prefs = {}, context = {}) {
     maxCredits: requestedMax == null ? undefined : Math.min(requestedMax, overload ? 30 : 25),
     minCredits: input.minCredits ?? requestedMin ?? undefined,
     allowCreditOverload: overload,
+    // 使用者在設定頁、首頁或對話中設定過學分上限：排課以最高學分為目標（見 scheduler 的 fillToMaxCredits）。
+    fillToMaxCredits: input.fillToMaxCredits ?? Number.isInteger(scheduleOptions.maxCredits),
     // 每日課程數上限沒有校方依據，不再預設 4 門。
     maxCoursesPerDay: input.maxCoursesPerDay ?? scheduleOptions.maxCoursesPerDay ?? undefined,
     blockedPeriods: buildBlockedPeriods(input, prefs),

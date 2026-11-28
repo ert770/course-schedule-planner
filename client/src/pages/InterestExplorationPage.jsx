@@ -75,8 +75,11 @@ function feedbackEvent(card, pending) {
 
 export default function InterestExplorationPage() {
   const navigate = useNavigate();
-  const { user, privacyStatus } = useAuth();
+  const { user, privacyStatus, isSetupDone } = useAuth();
   const identity = getUserIdentity(user);
+  // 首次設定流程中，探索結束後進首次排課；之後從設定頁進來的，結束後回首頁。
+  const onboarding = !isSetupDone();
+  const exitPath = onboarding ? '/onboarding/schedule' : '/';
   const consented = hasPersonalizationConsent(privacyStatus);
   const [pairs, setPairs] = useState([]);
   const [targetTerm, setTargetTerm] = useState(null);
@@ -98,7 +101,7 @@ export default function InterestExplorationPage() {
         if (cancelled) return;
         const saved = getInterestExplorationState(identity);
         if (saved.status === 'completed' || saved.status === 'skipped') {
-          navigate('/', { replace: true });
+          navigate(exitPath, { replace: true });
           return;
         }
         const term = result.term ?? null;
@@ -120,13 +123,13 @@ export default function InterestExplorationPage() {
       .catch(() => { if (!cancelled) setLoadFailed(true); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [identity, navigate, loadAttempt]);
+  }, [identity, navigate, loadAttempt, exitPath]);
 
   const pair = pairs[currentIndex];
 
   const finish = status => {
     saveInterestExplorationState(identity, { status, pending: null });
-    navigate('/', { replace: true });
+    navigate(exitPath, { replace: true });
   };
 
   const advance = (nextNotice = '') => {
@@ -136,7 +139,7 @@ export default function InterestExplorationPage() {
       status: complete ? 'completed' : 'in_progress', currentIndex: nextIndex, pending: null,
     });
     if (complete) {
-      navigate('/', { replace: true });
+      navigate(exitPath, { replace: true });
       return;
     }
     setCurrentIndex(nextIndex);
@@ -197,7 +200,7 @@ export default function InterestExplorationPage() {
     <main className="interest-exploration-page">
       <section className="interest-exploration-shell" aria-labelledby="interest-exploration-title">
         <PreferenceBackButton onClick={() => { if (!busy) navigate('/setup'); }}>返回偏好設定</PreferenceBackButton>
-        <PreferenceJourneySteps current={3} exploration />
+        {onboarding ? <PreferenceJourneySteps current={4} /> : <PreferenceJourneySteps current={3} exploration />}
         <header className="preference-page-header">
           <h1 id="interest-exploration-title">探索你可能想修的課</h1>
           <p>點選你想接觸的課程內容。每題可以選一張、兩張，或先略過。</p>

@@ -474,3 +474,13 @@ describe('buildExposureDraft：planFeatures 是 Choice Perceptron 的 φ', () =>
     assert.equal(context.planFeatures[1].planId, 'req-9:personalized_interest');
   });
 });
+
+// 2026-11-28：課程格「備選」只需要排課限制，不查候選池（候選池查詢會走沒有快取的全表讀取）。
+test('prepareGenerationInputs constraintsOnly 只回傳排課限制', async () => {
+  const { prepareGenerationInputs } = await import('../src/services/scheduleService.js');
+  const prefs = { department: '資訊工程學系', gradeLevel: 3, className: '資訊三甲', courseHistory: [], targetCreditsMax: 20 };
+  const result = await prepareGenerationInputs({ canonicalId: 'T1' }, {}, { prefs, constraintsOnly: true });
+  assert.deepEqual(result.candidates, []);
+  assert.equal(result.externalInterestReservation, null);
+  assert.equal(result.mergedConstraints.maxCredits, 20);
+});

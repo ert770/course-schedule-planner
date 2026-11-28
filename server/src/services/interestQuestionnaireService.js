@@ -26,6 +26,7 @@ import {
   FOLLOWUP_GPT_TIMEOUT_MS,
   FOLLOWUP_QUESTION_MAX_LENGTH,
   QUESTIONNAIRE_BATCH_SIZE,
+  QUESTIONNAIRE_ALL_OPTIONS_LIMIT,
   QUESTIONNAIRE_DESCRIPTION_MAX_LENGTH,
   QUESTIONNAIRE_MAX_LIST_LENGTH,
   QUESTIONNAIRE_TITLE_MAX_LENGTH,
@@ -131,7 +132,8 @@ export function validateQuestionRequest(body = {}) {
     }
     const seen = stringList(body.seenOptionIds, 'seenOptionIds');
     if (seen.error) return seen;
-    return { value: { stage: 'group', filters, group: body.group, seenOptionIds: seen.value } };
+    if (body.all !== undefined && typeof body.all !== 'boolean') return { error: 'all 必須是布林值' };
+    return { value: { stage: 'group', filters, group: body.group, seenOptionIds: seen.value, all: body.all === true } };
   }
 
   if (body.stage === 'card') {
@@ -140,7 +142,8 @@ export function validateQuestionRequest(body = {}) {
     const seen = stringList(body.seenTagIds, 'seenTagIds');
     if (seen.error) return seen;
     if (seen.value.length > CARD_TOPIC_LIMIT) return { error: 'seenTagIds 最多 3 筆' };
-    return { value: { stage: 'card', filters, direction: direction.value[0], seenTagIds: seen.value } };
+    if (body.all !== undefined && typeof body.all !== 'boolean') return { error: 'all 必須是布林值' };
+    return { value: { stage: 'card', filters, direction: direction.value[0], seenTagIds: seen.value, all: body.all === true } };
   }
 
   if (body.stage === 'detail') {
@@ -368,12 +371,13 @@ function departmentCardThemes(option) {
   return DEPARTMENT_CARD_THEMES.filter(([, pattern]) => pattern.test(labels)).map(([theme]) => theme);
 }
 
-async function buildGroupQuestion({ group, seenOptionIds }, menu, deps) {
+async function buildGroupQuestion({ group, seenOptionIds, all = false }, menu, deps) {
   const options = menu.topicGroups.find(item => item.key === group)?.options ?? [];
   const seen = new Set(seenOptionIds);
   const unseen = orderDirections(group, options)
     .filter(option => !seen.has(option.id) && !option.aliasIds.some(id => seen.has(id)));
-  const batch = unseen.slice(0, QUESTIONNAIRE_BATCH_SIZE);
+  // all：設定頁的可捲動清單一次拿全部方向（上限 QUESTIONNAIRE_ALL_OPTIONS_LIMIT）。
+  const batch = unseen.slice(0, all ? QUESTIONNAIRE_ALL_OPTIONS_LIMIT : QUESTIONNAIRE_BATCH_SIZE);
   const base = { stage: 'group', group, scopeReady: true, hasMore: unseen.length > batch.length };
   if (batch.length === 0) return { ...base, question: null, options: [] };
 
@@ -495,7 +499,7 @@ function buildDetailQuestion({ directions, layout }, menu) {
   };
 }
 
-async function buildCardQuestion({ direction, seenTagIds }, menu, deps) {
+async function buildCardQuestion({ direction, seenTagIds, all = false }, menu, deps) {
   const block = buildDetailDirection(menu, direction);
   const base = { stage: 'card', scopeReady: true, options: [], hasMore: false };
   if (!block) return { ...base, question: null };
@@ -509,7 +513,8 @@ async function buildCardQuestion({ direction, seenTagIds }, menu, deps) {
   const batch = [
     ...available.filter(tag => representativeIds.has(tag.tagId)),
     ...available.filter(tag => !representativeIds.has(tag.tagId)),
-  ].slice(0, CARD_TOPIC_LIMIT);
+  // all：設定頁的可捲動清單一次列出這個方向全部主題（上限同大題，2026-11-28 使用者要求子問題也不只三個）。
+  ].slice(0, all ? QUESTIONNAIRE_ALL_OPTIONS_LIMIT : CARD_TOPIC_LIMIT);
   const questionTemplate = `「${block.title}」裡，你想先接觸哪些主題？`;
   const rewritten = await rewriteCopies({
     stage: 'card', group: direction.group, parentLabel: block.categoryLabel, questionTemplate,

@@ -33,6 +33,8 @@ export const FOLLOWUP_QUESTION_MAX_LENGTH = 80;
 // ── 課程主題問答 v1（ADR-027）─────────────────────────────────────────────────
 // 每題一次顯示幾個方向（A／B／C），細項追問也一樣。
 export const QUESTIONNAIRE_BATCH_SIZE = 3;
+// 一次列出全部方向（可捲動清單，2026-11-28 使用者要求拿掉「換一組」）時的上限。
+export const QUESTIONNAIRE_ALL_OPTIONS_LIMIT = 30;
 // 送給語言模型描述一個方向時，附幾個代表標籤名稱。
 export const QUESTIONNAIRE_TOPIC_LABELS_PER_DIRECTION = 4;
 // 每個方向底下列出幾個代表主題給使用者看（使用者 2026-11-22 要求「分類下列 4～6 個主題」）。只是說明，不會被選進 tagIds。
@@ -150,6 +152,7 @@ export default {
   FOLLOWUP_REQUESTS_PER_MINUTE,
   FOLLOWUP_QUESTION_MAX_LENGTH,
   QUESTIONNAIRE_BATCH_SIZE,
+  QUESTIONNAIRE_ALL_OPTIONS_LIMIT,
   QUESTIONNAIRE_TOPIC_LABELS_PER_DIRECTION,
   QUESTIONNAIRE_TOPICS_SHOWN_PER_DIRECTION,
   QUESTIONNAIRE_TITLE_MAX_LENGTH,

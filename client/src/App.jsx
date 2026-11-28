@@ -20,6 +20,17 @@ import ExplorePage from './pages/ExplorePage';
 import './App.css';
 
 import { useLocation } from 'react-router-dom';
+import { getUserIdentity } from './utils/userIdentity';
+import { getInterestExplorationState } from './services/interestExplorationState';
+
+// 首次設定的頁面：保存偏好 → 2選1 探索 → 首次排課（2026-11-28 把探索放回流程）。
+const ONBOARDING_PATHS = ['/privacy', '/onboarding', '/setup', '/onboarding/myfcu', '/interest-exploration', '/onboarding/schedule'];
+function onboardingTarget(user) {
+  if (user?.initialSetupStage !== 'schedule') return '/onboarding';
+  // 探索做到一半重新登入：接回探索；做完或略過才進首次排課。
+  return getInterestExplorationState(getUserIdentity(user)).status === 'in_progress'
+    ? '/interest-exploration' : '/onboarding/schedule';
+}
 
 function ProtectedRoute({ children }) {
   const { user, isLoggedIn, isSetupDone, privacyStatus, privacyLoading } = useAuth();
@@ -33,8 +44,8 @@ function ProtectedRoute({ children }) {
     return <Navigate to="/privacy" replace />;
   }
 
-  if (!isSetupDone() && !['/privacy', '/onboarding', '/setup', '/onboarding/myfcu', '/onboarding/schedule'].includes(location.pathname)) {
-    return <Navigate to={user?.initialSetupStage === 'schedule' ? '/onboarding/schedule' : '/onboarding'} replace />;
+  if (!isSetupDone() && !ONBOARDING_PATHS.includes(location.pathname)) {
+    return <Navigate to={onboardingTarget(user)} replace />;
   }
 
   return children;

@@ -256,7 +256,7 @@ Response:
 
 `user.setupComplete`（boolean）：舊帳號以系所及年級判定，新註冊帳號須完成首次排課。
 `user.initialSetupStage` 在有進度的帳號上回傳 `history`、`schedule` 或 `completed`。
-前端先檢查隱私同意，再讀取歷史修課。已有資料直接進入偏好設定；未完成首次排課的帳號可接續排課。
+前端先檢查隱私同意，再讀取歷史修課。已有資料直接進入偏好設定；保存偏好後先進 2選1 探索（`/interest-exploration`，可略過），完成或略過後才進首次排課（2026-11-28 放回流程，與 RAG 標籤興趣 v1 計畫一致）。未完成首次排課的帳號可接續：探索進度（瀏覽器內）為進行中時回到探索，否則回到首次排課。
 完成的引導在登出或換裝置後仍有效。Profile 讀取失敗時省略 `setupComplete`，前端退回瀏覽器的
 `fcu:<studentId>:setupDone` 標記。隱私同意是否需要重新確認仍由 `GET /api/privacy/consents` 的
 `requiresAction` 判斷，與此欄位無關。
@@ -1470,6 +1470,9 @@ Constraint Schema（Roadmap #21）」與「共同必修（Co-requisite，Roadmap
 首頁課程格的「備選」（2026-11-28）。需要登入及服務處理同意。`sectionId` 是要換掉的班次，`current` 是目前課表
 全部班次（1～30 個）。伺服器以其他課的時間、已存偏好、避開清單、修課紀錄、資格與學分上限篩選，**排除必修與資格
 待確認**，依排課分數（含 s_tag、啟用中的 s_vec／s_cf）排序，同一門課只列一班，最多 8 門。
+**被換掉那門課的其他班次不列**（2026-11-28；Agent 的 `find_replacement_courses` 仍可換成同課另一班）。
+排課限制用 `prepareGenerationInputs(..., { constraintsOnly: true })` 取得，不查候選池；實測約 7 秒（原本約 25 秒）。
+前端換課只改目前選中的方案（`utils/planOverrides.js`）：換上的課不記成手動加入、換掉的課不加入本次避開，切到其他方案時看到的是那個方案原本的課表，切回來仍是換過的版本。
 
 回應 `{ "sectionId": 123, "alternatives": [{ "sectionId": 456, "name": "課名", "course": {完整班次物件} }] }`。
 `current` 沒有 `sectionId` 或參數格式錯誤回 `400`。前端以 `course` 呼叫換課（先驗證整份課表再套用）。
@@ -1715,13 +1718,17 @@ Response：
 ```
 
 - 方向順序：規格表的 9 個預設方向（`server/src/data/interestQuestionnaireCopy.js`）先出，其餘依選單原本的課程數排序。
-- 「換一組」：把看過的 `categoryId` 放進 `seenOptionIds` 再呼叫；`hasMore` 為 false 時沒有新方向。這組沒有任何方向時回
+- `all: true`（布林，可省略；2026-11-28 新增）：一次回傳全部方向（上限 30），`hasMore` 為 false。設定頁改成可捲動清單、
+  拿掉「換一組」後用這個參數；非布林值回 `400`。
+- 「換一組」（不帶 `all` 時）：把看過的 `categoryId` 放進 `seenOptionIds` 再呼叫；`hasMore` 為 false 時沒有新方向。這組沒有任何方向時回
   `question: null`、`options: []`，前端跳過這組。
 - 題幹固定用該組的題幹；有預設文案的方向直接用預設文案，其餘交給語言模型改寫短標題與一句說明。
-- `topics` 是這個方向在候選池裡課程數最多的前 6 個主題名稱，`topicCount` 是總數；只用來說明方向包含什麼（前端顯示「包含主題：…」），**不會被當成已選的具體主題**。
+- `topics` 是這個方向在候選池裡課程數最多的前 6 個主題名稱，`topicCount` 是總數；只用來說明方向包含什麼，**不會被當成已選的具體主題**。
+  設定頁自 2026-11-28 起不再顯示 `topics` 與 `categoryLabel`（欄位仍保留）。
 
 **`stage: "card"`**：點方向卡時呼叫。傳同樣的班級範圍，另帶
 `direction: { group, categoryId }` 與可省略的 `seenTagIds`（最多 3 個，只用於第二題）。
+可省略的 `all: true`（2026-11-28）：一次列出這個方向的全部主題（上限 30），`hasMore` 為 false；設定頁的子問題改成可捲動清單、拿掉「想看其他主題」後使用。非布林值回 `400`。
 回 `question` 與至多三個 `options: [{ tagId, name, title, description }]`，其中 `tagId` 和 `name` 來自候選池。
 有預算分群時優先從各群取代表標籤；找不到分群時依既有標籤順序。`hasMore` 只在第一題還有其他標籤時回 `true`。
 語言模型改寫題幹及文案，遇到逾時、固定模式或回應不符時用原題幹及標籤名。前端確認後沿用 `interestSelections` 保存格式。
@@ -2045,9 +2052,9 @@ Query：
   "mode": "favorite",
   "favorite": { "courseCode": "IECS1001", "name": "Python程式設計", "source": "system-default" },
   "favorites": [
-    { "courseCode": "IECS1001", "name": "Python程式設計", "score": 92, "available": true },
-    { "courseCode": "IECS2007", "name": "離散數學", "score": 80, "available": true },
-    { "courseCode": "XXXX1000", "name": "某課", "score": 70, "available": false, "reason": "no-course-vector" }
+    { "courseCode": "IECS1001", "name": "Python程式設計", "category": "選修", "score": 92, "available": true },
+    { "courseCode": "IECS2007", "name": "離散數學", "category": "必修", "score": 80, "available": true },
+    { "courseCode": "XXXX1000", "name": "某課", "category": "系外", "score": 70, "available": false, "reason": "no-course-vector" }
   ],
   "emptyReason": null,
   "outside": {
@@ -2083,8 +2090,13 @@ Query：
   （中文思辨與表達、大學基礎英文、大學精進英文，以及核心必修 `GEG2000`／`GEK2000`）與實習課；候選也同樣排除；
   依課名排序（英文 A～Z 在前、中文依筆畫），可用的排前面。`available: false` 的唯一原因是
   `no-course-vector`（沒有探索向量）。省略起點時 `favorite.source` 為 `system-default`。
+  `category`（2026-11-28 新增）是起點選單的四個分類按鈕：依修課紀錄的 `graduationCategory`
+  （`required`→必修、`elective`→選修、`general`→通識、`external`→系外），沒有時依 `requirementType`（必修／其他為選修）。
 - 候選：當學期、資格確定（`eligibility` 不是 `unknown`／`ineligible`）、有上課時間、尚未通過、
   有探索向量的系外選修與通識；不含不計入畢業學分的課；整門都是實習的課不列（講課底下的實習班仍併入講課）。
+  系外組另收**非系所班級**開的選修（2026-11-28）：應用外語／英語選修、學院綜合班、學分學程等，只收資格為
+  `eligible` 的班次，體育班級、通識、必修不收；`unit` 是班級名稱（例：`應用外語選修`）。先前這些班級既不在系外也不在
+  通識，西語、法文、iOS APP 一類的課永遠推不出來。
 - `emptyReason`（`favorite` 為 `null`、清單為空，回 `200`）：`no-course-history`、`no-available-favorite`、
   `favorite-no-course-vector`、`exploration-vectors-unavailable`（產物不存在）、`exploration-vectors-invalid`
   （產物格式或版本不符；不改用其他方法）。
