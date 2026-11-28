@@ -172,6 +172,8 @@ function Dashboard({ user, userIdentity }) {
     // 本次規劃的避開清單
     sessionAvoidances,
     clearSessionAvoidances,
+    savedAvoidances,
+    restoreAvoidedCourse,
     applyResolvedAvoidances,
     buildAvoidanceConstraints,
     userAddedCourseIds,
@@ -659,7 +661,7 @@ function Dashboard({ user, userIdentity }) {
         const outcome = await applyCourseSwap(swap);
         if (outcome?.success) {
           updateActivity({ id: 'apply-swap', title: '衝堂檢查通過，課表已更新', detail: proposed, state: 'done' });
-          appendReply(`已把「${outcome.removed.name}」換成 **${proposed}**。原課已加入「本次避開」。`);
+          appendReply(`已把「${outcome.removed.name}」換成 **${proposed}**。只改目前這個方案，其他方案不受影響。`);
         } else {
           const reason = outcome?.message || '換課失敗。';
           updateActivity({ id: 'apply-swap', title: '換課未完成，保留原課表', detail: reason, state: 'failed' });
@@ -917,13 +919,14 @@ function Dashboard({ user, userIdentity }) {
 
           </div>
 
-          {((!refreshingImportedSchedule && plans.length > 0) || sessionAvoidances.length > 0) && (
+          {((!refreshingImportedSchedule && plans.length > 0) || sessionAvoidances.length > 0 || savedAvoidances.length > 0) && (
             <div className="schedule-plan-toolbar">
               {!refreshingImportedSchedule && (
                 <PlanSwitcher plans={plans} selectedPlanId={selectedPlanId} recommendedPlanId={recommendedPlanId}
                   planDiversity={planDiversity} onSelectPlan={handleSelectPlan} />
               )}
-              <SessionAvoidanceBar avoidances={sessionAvoidances} onClear={clearSessionAvoidances} />
+              <SessionAvoidanceBar avoidances={sessionAvoidances} savedAvoidances={savedAvoidances}
+                onClear={clearSessionAvoidances} onRestore={restoreAvoidedCourse} />
             </div>
           )}
 

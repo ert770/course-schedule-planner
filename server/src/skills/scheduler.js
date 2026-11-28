@@ -398,7 +398,9 @@ function refreshGraduationPlanningResult(plan, state) {
   if (state.topUp.length > 0 && !state.topUpWarned) {
     state.topUpWarned = true;
     plan.warnings.push(
-      `本學期畢業缺口只需要部分學分；為達最低 ${plan.minCredits} 學分，另補 ${state.topUp.length} 門課`
+      (plan.fillToMaxCredits
+        ? `本學期的畢業配額已排完；依你設定的最高 ${plan.maxCredits} 學分，另補 ${state.topUp.length} 門課`
+        : `本學期畢業缺口只需要部分學分；為達最低 ${plan.minCredits} 學分，另補 ${state.topUp.length} 門課`)
       + '（優先選仍可計入畢業學分的類別）。'
     );
   }
@@ -1937,6 +1939,9 @@ function createEmptyPlan(variant, constraints, { includeDiagnostics = false } = 
     nonGraduationCredits: 0,
     minCredits: constraints.minCredits ?? defaultMinCredits(constraints),
     maxCredits: constraints.maxCredits ?? defaultMaxCredits(constraints),
+    // 使用者明確設定過學分範圍時，目標是最高學分（2026-11-28 使用者決定）：
+    // 畢業配額排完、或本學期只需補到最低學分時，仍繼續補課直到接近上限。
+    fillToMaxCredits: constraints.fillToMaxCredits === true,
     // 每日課程數上限沒有校方依據，預設不限制；呼叫端仍可自行指定。
     maxCoursesPerDay: constraints.maxCoursesPerDay ?? Infinity,
   };
@@ -2863,10 +2868,12 @@ function buildPlan(prepared, constraints, variant, diagnosticOptions = {}) {
     // 最低學分仍是下限。快畢業的學生每學期目標可能只有 2～3 學分，只照配額排會低於
     // 最低修課學分，替代方案也因為幾乎沒有課可換而全部無解。
     const toppingUp = Boolean(graduationAllocation) && phase === null;
-    if (toppingUp && plan.totalCredits >= plan.minCredits) break;
+    if (toppingUp && plan.totalCredits >= plan.minCredits && !plan.fillToMaxCredits) break;
     // 距離畢業門檻的總學分已低於最低學分時，本學期只需要修到最低學分：
     // 配額仍決定先排哪一類，但一達到下限就停，不再照類別配額往上排。
-    if (graduationAllocation?.creditFloorOnly && plan.totalCredits >= plan.minCredits) break;
+    // 使用者設定了學分範圍時不在這裡停：配額排完後由下面的補足階段補到最高學分。
+    if (graduationAllocation?.creditFloorOnly && plan.totalCredits >= plan.minCredits
+      && !plan.fillToMaxCredits) break;
 
     const selectedBuckets = graduationAllocation ? graduationBucketSummary(plan, scope) : null;
     let phaseCandidates = toppingUp

@@ -105,6 +105,22 @@ export function buildCourseTagVectors(courses = [], { downweights = DEFAULT_TAG_
 }
 
 /**
+ * 用既有索引的權重（idf × 降權）把一組原始 rag_tag 轉成向量，格式同 `index.vectors` 的值。
+ * 用來替「修過、但索引所屬學期沒開」的課建向量（#50 歷史標籤）：只算向量，不改 idf，
+ * 也不把這門課加進索引，所以它不會成為候選，索引內各課的相近程度也不變。
+ * 索引裡沒有的標籤（這學期沒有任何課有）權重為 0，不計入。
+ */
+export function vectorForRawTags(rawTags, index) {
+  const weights = new Map();
+  for (const id of vectorTagsOf(rawTags).keys()) {
+    const value = index?.tagWeights?.get(id);
+    if (value > 0) weights.set(id, value);
+  }
+  const norm = Math.sqrt([...weights.values()].reduce((sum, value) => sum + value * value, 0));
+  return { weights, norm };
+}
+
+/**
  * 兩個稀疏向量的餘弦相似度，並列出每個共用標籤的貢獻（加總等於 similarity）。
  * 任一向量為零向量時回傳 similarity = null，代表「無法比較」而不是「不相似」。
  */

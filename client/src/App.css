@@ -324,7 +324,21 @@
   padding: 6px 14px;
   border-bottom: 1px solid var(--border-color);
 }
-.plan-switcher { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.plan-switcher { display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-width: 0; flex: 1 1 auto; }
+/* 方案切換與方案說明常駐顯示（2026-11-28） */
+.schedule-plan-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.schedule-plan-tabs .schedule-plan-option {
+  width: auto; flex: 0 1 auto; border: 1px solid var(--border-color); background: var(--bg-primary);
+}
+.schedule-plan-tabs .schedule-plan-option[aria-current="true"] { border-color: var(--accent-blue); }
+.schedule-plan-explanation {
+  padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bg-secondary, var(--bg-card-hover));
+  color: var(--text-primary); font-size: .82rem; line-height: 1.6;
+}
+.schedule-plan-explanation h3 { display: flex; align-items: center; gap: 5px; margin: 0; font-size: .85rem; }
+.schedule-plan-explanation p, .schedule-plan-explanation details { margin: 4px 0 0; }
+.schedule-plan-explanation ul { margin: 4px 0 0; padding-inline-start: 18px; }
+.schedule-plan-explanation summary { cursor: pointer; color: var(--accent-blue); }
 .schedule-plan-name { padding: 6px 8px; color: var(--text-primary); font-size: .9rem; font-weight: 700; }
 .schedule-plan-button {
   display: inline-flex;
@@ -343,7 +357,7 @@
 .schedule-plan-picker { border-color: var(--border-color); color: var(--text-primary); }
 .schedule-plan-button:hover { background: var(--bg-card-hover); }
 .schedule-plan-button:focus-visible { outline: 2px solid var(--accent-blue); outline-offset: 2px; }
-.schedule-temporary-avoidance { margin-inline-start: auto; }
+.schedule-temporary-avoidance { margin-inline-start: auto; align-self: flex-start; }
 
 /* 原生浮窗在課表捲動區上方開啟。支援錨定的瀏覽器會把它放在觸發按鈕旁。 */
 .schedule-plan-popover {
@@ -408,6 +422,9 @@
 @media (max-width: 640px) {
   #dashboard-page .schedule-grid { min-width: 570px; }
   .schedule-plan-toolbar { padding-inline: 8px; }
+  /* 手機上方案按鈕排成一列、可左右捲動，不把課表擠掉 */
+  .schedule-plan-tabs { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+  .schedule-plan-tabs .schedule-plan-option { flex: 0 0 auto; white-space: nowrap; }
   .schedule-plan-popover, .schedule-avoidance-popover {
     inset: auto 12px 16px;
     margin: 0 auto;
@@ -1279,8 +1296,25 @@
 .explore-intro { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-lg); padding: 20px 24px; }
 .explore-intro h2 { font-size: 1.2rem; margin-bottom: 8px; }
 .explore-intro p { font-size: 0.88rem; color: var(--text-secondary); line-height: 1.7; }
-.explore-favorite { display: flex; align-items: center; gap: 12px; margin-top: 14px; font-size: 0.88rem; font-weight: 600; }
-.explore-favorite select { flex: 1; max-width: 420px; padding: 9px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); background: var(--bg-primary); color: var(--text-primary); }
+.explore-favorite { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; font-size: 0.88rem; font-weight: 600; }
+.explore-favorite-categories { display: flex; flex-wrap: wrap; gap: 8px; }
+.explore-favorite-category {
+  padding: 8px 16px; border-radius: var(--radius-sm); border: 1px solid var(--border-color);
+  background: var(--bg-primary); color: var(--text-primary); font-weight: 600; cursor: pointer;
+}
+.explore-favorite-category.active { border-color: var(--accent-blue); background: var(--accent-blue); color: #fff; }
+.explore-favorite-category:disabled { opacity: 0.45; cursor: not-allowed; }
+.explore-favorite-list {
+  list-style: none; margin: 0; padding: 6px; max-width: 520px; max-height: 280px; overflow-y: auto;
+  border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--bg-card);
+}
+.explore-favorite-list button {
+  width: 100%; text-align: left; padding: 8px 10px; border: none; border-radius: 6px;
+  background: none; color: var(--text-primary); font-weight: 500; cursor: pointer;
+}
+.explore-favorite-list button:hover:not(:disabled) { background: var(--bg-secondary, rgba(0, 0, 0, 0.05)); }
+.explore-favorite-list button.active { color: var(--accent-blue); font-weight: 700; }
+.explore-favorite-list button:disabled { color: var(--text-muted); cursor: not-allowed; }
 .explore-note { margin-top: 10px; font-size: 0.8rem; color: var(--text-muted); }
 .explore-mode-switch { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--bg-primary); }
 .explore-mode-btn { padding: 6px 14px; border: none; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font-size: 0.85rem; font-weight: 600; cursor: pointer; }
@@ -1581,3 +1615,23 @@
 .alternatives-list button:hover { border-color: var(--accent-blue); }
 
 .credit-popover button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* 避開清單：本次避開／永久避開兩頁（2026-11-28） */
+.avoidance-tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+.avoidance-tabs button {
+  flex: 1; padding: 6px 10px; border-radius: var(--radius-sm); border: 1px solid var(--border-color);
+  background: var(--bg-primary); color: var(--text-primary); font-weight: 600; cursor: pointer;
+}
+.avoidance-tabs button.active { border-color: var(--accent-blue); background: var(--accent-blue); color: #fff; }
+.saved-avoidance-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.saved-avoidance-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+
+/* 課程主題問答：全部方向放在可捲動清單，右側顯示捲軸（2026-11-28） */
+.interest-quiz-options.interest-quiz-options-scroll {
+  max-height: 360px; overflow-y: scroll; padding-right: 8px; scrollbar-gutter: stable;
+}
+/* 設定頁的保存按鈕用綠色，與問答裡藍色的「下一題」區分（2026-11-28） */
+.course-card-action.primary.setup-save-button { background: #16a34a; border-color: #16a34a; color: #fff; }
+.course-card-action.primary.setup-save-button:hover:not(:disabled) { background: #15803d; border-color: #15803d; }

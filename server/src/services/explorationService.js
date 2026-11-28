@@ -22,6 +22,7 @@ import { filterCategorizedCourses } from '../skills/courseQuery.js';
 import {
   CATEGORY_GENERAL_EDUCATION,
   CATEGORY_OUTSIDE_ELECTIVE,
+  CATEGORY_REQUIRED,
 } from '../skills/courseCategory.js';
 import { rankSerendipitous } from '../skills/courseExploration.js';
 import { getUserPreferences } from './memoryService.js';
@@ -109,6 +110,15 @@ export function compareCourseNames(left, right) {
   return (latinA ? LATIN_COLLATOR : NAME_COLLATOR).compare(a, b);
 }
 
+// 起點選單的四個分類按鈕（2026-11-28 使用者指定：必修、選修、通識、系外）。
+// 依修課紀錄的畢業類別；沒有類別時看修課當時的必選修。
+export const FAVORITE_CATEGORIES = Object.freeze(['必修', '選修', '通識', '系外']);
+const GRADUATION_TO_FAVORITE = { required: '必修', elective: '選修', general: '通識', external: '系外' };
+export function favoriteCategory(entry) {
+  return GRADUATION_TO_FAVORITE[entry?.graduationCategory]
+    ?? (entry?.requirementType === '必修' ? '必修' : '選修');
+}
+
 // 已通過的課，每個課號取最近一次修課紀錄。不計入畢業學分的課與實習課不列入選單。
 // 依課名排序（A～Z、中文依筆畫），可用的排前面；唯一的不可用原因是「沒有探索向量」。
 function buildFavorites(courseHistory, entries) {
@@ -123,6 +133,7 @@ function buildFavorites(courseHistory, entries) {
       return {
         courseCode,
         name: entry.courseName,
+        category: favoriteCategory(entry),
         score: Number.isFinite(Number(entry.score)) ? Number(entry.score) : null,
         available,
         ...(available ? {} : { reason: 'no-course-vector' }),
@@ -181,9 +192,29 @@ function generalRecognition(section) {
   };
 }
 
+// 非系所班級開的選修（應用外語／英語選修、學院綜合班、學分學程等）：不屬於任何系所，也不是通識，
+// 系外與通識兩條篩選都收不到，於是西語、法文、iOS APP 這類課永遠推不出來（2026-11-28 使用者回報）。
+// 只收資格判定為「可修」的班級；體育、通識、必修不收（通識另有一組）。
+function nonDepartmentElectiveSections(courses, scope) {
+  return filterCategorizedCourses(courses, {}, scope, { schedulingPool: true }).filter(section => {
+    const parsed = parseClassName(section.department);
+    return !parsed.isDepartmentClass && Boolean(parsed.classGroup)
+      && section.eligibility === 'eligible'
+      && section.category !== CATEGORY_GENERAL_EDUCATION
+      && section.category !== CATEGORY_REQUIRED
+      && !String(section.department ?? '').includes('體育');
+  });
+}
+
 // entries：課號 → 探索向量。為 null 時不附向量，也不要求有向量（「依你的修課與興趣」用標籤）。
 function buildCandidates(courses, category, scope, passedCodes, entries, { seriesLevels = null } = {}) {
-  const sections = filterCategorizedCourses(courses, { category }, scope).filter(section => (
+  const pool = filterCategorizedCourses(courses, { category }, scope);
+  // 系外組另外收非系所班級的選修；單位用班級名稱（例：應用外語選修），每個班級只出一門。
+  if (category === CATEGORY_OUTSIDE_ELECTIVE) {
+    const ids = new Set(pool.map(section => section.id));
+    pool.push(...nonDepartmentElectiveSections(courses, scope).filter(section => !ids.has(section.id)));
+  }
+  const sections = pool.filter(section => (
     // filterCategorizedCourses 已限制當學期、年級與學制。以下是探索自己的安全條件。
     !passedCodes.has(normalizeCode(section.catalogCourseCode))
     // 不計入畢業學分的課與全校共同必修不推薦（2026-11-24 使用者決定）；實習課在分組後判斷。

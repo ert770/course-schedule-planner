@@ -107,11 +107,51 @@ function FavoriteReasons({ match, favoriteName }) {
   return <ExploreReasons tags={match.commonTags ?? []} evidence={evidence} />;
 }
 
+// 起點選單：先選分類（必修、選修、通識、系外），再從該分類修過的課挑一門（2026-11-28 使用者指定）。
+// 課程順序沿用後端（可用的在前，課名 A～Z、中文依筆畫）。
+const FAVORITE_CATEGORIES = ['必修', '選修', '通識', '系外'];
+const favoriteCategoryOf = item => item.category ?? '選修';
+function FavoritePicker({ favorites, current, disabled, onPick }) {
+  const [openCategory, setOpenCategory] = useState(null);
+  const courses = openCategory ? favorites.filter(item => favoriteCategoryOf(item) === openCategory) : [];
+  return (
+    <div className="explore-favorite">
+      <span>從這門課出發{current ? `：${current.name}` : ''}</span>
+      <div className="explore-favorite-categories" role="group" aria-label="起點分類">
+        {FAVORITE_CATEGORIES.map(category => {
+          const count = favorites.filter(item => favoriteCategoryOf(item) === category).length;
+          return (
+            <button type="button" key={category} disabled={disabled || count === 0}
+              aria-expanded={openCategory === category}
+              className={`explore-favorite-category${openCategory === category ? ' active' : ''}`}
+              onClick={() => setOpenCategory(openCategory === category ? null : category)}>
+              {category}（{count}）
+            </button>
+          );
+        })}
+      </div>
+      {openCategory && (
+        <ul className="explore-favorite-list" aria-label={`${openCategory}課程`}>
+          {courses.map(item => (
+            <li key={item.courseCode}>
+              <button type="button" disabled={disabled || !item.available}
+                aria-current={current?.courseCode === item.courseCode ? 'true' : undefined}
+                className={current?.courseCode === item.courseCode ? 'active' : ''}
+                onClick={() => { setOpenCategory(null); onPick(item.courseCode); }}>
+                {item.name}{item.available ? '' : (FAVORITE_UNAVAILABLE_TEXT[item.reason] ?? '（無法當起點）')}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function ExploreSection({ section, item, category, onOpenDetail }) {
   const time = formatCourseTime(section);
   const teacher = section.instructor || '教師未定';
   const credits = section.credits ?? item.credits;
-  const multipleSections = item.sections.length > 1;
 
   return (
     <div className="explore-section-row" onClick={event => {
@@ -119,11 +159,6 @@ function ExploreSection({ section, item, category, onOpenDetail }) {
       onOpenDetail(section);
     }}>
       <button type="button" className="explore-section-info" aria-label={`查看${section.name}班次，${teacher}，${time}`}>
-        {multipleSections && (
-          <span className="explore-section-class">
-            {section.name !== item.name ? `${section.name} · ` : ''}{section.department}
-          </span>
-        )}
         <span className="explore-section-fields">
           <span>💡 {category}</span>
           <span>📍 {section.location || '地點未定'}</span>
@@ -150,10 +185,9 @@ function ExploreCard({ item, category, favoriteName, onOpenDetail }) {
       {item.semanticMatch ? (
         <FavoriteReasons match={item.semanticMatch} favoriteName={favoriteName} />
       ) : <ProfileReasons reasons={item.reasons} />}
+      {/* 同一門課的其他班次（多半是同一位老師的其他時段）不列出（2026-11-28 使用者指定），只顯示主班次。 */}
       <div className="explore-sections">
-        {item.sections.map(section => (
-          <ExploreSection key={section.id} section={section} item={item} category={category} onOpenDetail={onOpenDetail} />
-        ))}
+        <ExploreSection section={primarySection} item={item} category={category} onOpenDetail={onOpenDetail} />
       </div>
     </article>
   );
@@ -263,29 +297,9 @@ export default function ExplorePage() {
               從一門課出發
             </button>
           </div>
-          <p>
-            {profileMode
-              ? '依你修過的選修、通識、系外課，以及收藏、加選、表示有興趣的課，比對課程的主題標籤，找出其他系所與通識裡主題相近的課（必修不列入）。'
-              : '挑一門你修過、喜歡的課，系統會分別比對課名、課程說明與課程主題，找出其他系所與通識裡相近的課。不夠相近的課不會列出來，所以有時會少於 5 門，甚至沒有。體育、國防、班級活動等不計入畢業學分的課、中文與英文等全校共同必修，以及實習課不列入。'}
-            每個系所或通識領域只列一門，讓你看到平常不會注意到的選擇。這份清單不會改變自動排課的結果。
-          </p>
 
           {!profileMode && data?.favorites?.length > 0 && (
-            <label className="explore-favorite">
-              <span>從這門課出發</span>
-              <select
-                className="input-field"
-                value={favoriteCode || favorite?.courseCode || ''}
-                onChange={event => handleFavoriteChange(event.target.value)}
-                disabled={loading}
-              >
-                {data.favorites.map(item => (
-                  <option key={item.courseCode} value={item.courseCode} disabled={!item.available}>
-                    {item.name}{item.available ? '' : (FAVORITE_UNAVAILABLE_TEXT[item.reason] ?? '（無法當起點）')}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <FavoritePicker favorites={data.favorites} current={favorite} disabled={loading} onPick={handleFavoriteChange} />
           )}
         </div>
 
@@ -329,11 +343,6 @@ export default function ExplorePage() {
                 : '本學期找不到和這門課夠相近的通識課。可以換一門課試試。'}
               {...cardProps}
             />
-            <p className="explore-method-note">
-              {profileMode
-                ? '相近程度是比對課程的主題標籤算出來的；每門課至少和你有一個完全相同的主題（上課工具、上課方式不算），不代表課程內容相同，也不代表你一定會喜歡。'
-                : '相近程度是分別比對課名、課程說明、課程主題，三者平均達 55% 以上才列出；本學期沒開的已修課只比課名。相近不代表你一定會喜歡。'}
-            </p>
           </CourseActionsProvider>
         ) : null}
       </div>

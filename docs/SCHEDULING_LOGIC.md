@@ -526,6 +526,13 @@ context 只經 server runtime options 傳給 scheduler，REST 與 Chat 共用；
 結果記在 `graduationPlanning.totalGap` 與 `creditFloorOnly`。因為一門課有 2～3 學分，
 實際學分是「第一次達到或超過下限」的值（例如下限 9、排到 10）。
 
+**使用者設定過學分範圍時以最高學分為目標**（2026-11-28 使用者決定）：`scheduleOptions.maxCredits` 有值
+（設定頁、首頁學分標籤或聊天設定過）時，`buildScheduleConstraints()` 帶 `fillToMaxCredits: true`。
+上面兩條「到 minCredits 就停」都不套用：畢業配額仍決定先排哪一類，配額排完後進入補足階段，
+繼續補課直到再加任何一門都會超過 `maxCredits`，或沒有課可排。補足的優先順序不變（先補仍可計入畢業學分的類別）。
+warning 改寫成「本學期的畢業配額已排完；依你設定的最高 N 學分，另補 M 門課」。沒設定過的帳號行為不變。
+實測 D1249697（最後一學期）：9～30 學分由 4 門 9 學分變 15 門 30 學分；9～25 學分由 4 門 9 學分變 11 門 25 學分。
+
 候選真的不夠而補不到下限時，照舊回報學分不足的 warning；通用 backtracking repair 在配額啟用時
 仍不介入（補足已由上述階段負責，repair 不會再用另一套規則塞課）。
 

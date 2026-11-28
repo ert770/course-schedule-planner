@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { applyPlanOverrides, planScheduleFor, withPlanOverride } from '../utils/planOverrides';
 import { authAPI, scheduleAPI } from '../services/api';
 import { useAuth } from './useAuth';
 import { ScheduleContext } from './ScheduleContextValue';
@@ -249,10 +250,18 @@ export function ScheduleProvider({ children }) {
   const [rawPlans, setPlans] = useState([]);
   const [savedAvoidances, setSavedAvoidances] = useState([]);
   const savedAvoidancesRef = useRef([]);
+  // 換課只改目前方案：Map<variantId, 換過課的課表>（見 utils/planOverrides.js）。重新排課時清空。
+  const [planOverrides, setPlanOverrides] = useState(() => new Map());
+  const planOverridesRef = useRef(new Map());
+  const commitPlanOverrides = useCallback(next => {
+    planOverridesRef.current = next;
+    setPlanOverrides(next);
+  }, []);
   const plans = useMemo(() => {
-    if (!savedAvoidances.length) return rawPlans;
+    const overridden = applyPlanOverrides(rawPlans, planOverrides);
+    if (!savedAvoidances.length) return overridden;
     const available = course => !courseIsAvoided(course, savedAvoidances);
-    return rawPlans.map(plan => {
+    return overridden.map(plan => {
       const schedule = plan.schedule.filter(available);
       const unscheduledCourses = (plan.unscheduledCourses ?? []).filter(available);
       return {
@@ -263,7 +272,7 @@ export function ScheduleProvider({ children }) {
         totalCredits: [...schedule, ...unscheduledCourses].reduce((sum, course) => sum + (Number(course.credits) || 0), 0),
       };
     });
-  }, [rawPlans, savedAvoidances]);
+  }, [planOverrides, rawPlans, savedAvoidances]);
   const [selectedPlanId, setSelectedPlanId] = useState(null);
   const [recommendedPlanId, setRecommendedPlanId] = useState(null);
   // 塌縮說明（原本幾個 variant、合併成幾個、可競爭池多大）。屬於整次排課
@@ -334,12 +343,13 @@ export function ScheduleProvider({ children }) {
     const normalizedPlans = Array.isArray(resultPlans) ? resultPlans : [];
     scheduleRef.current = normalized;
     recommendationRef.current = recommendation;
+    commitPlanOverrides(new Map());
     setSchedule(normalized);
     setPlans(normalizedPlans);
     setSelectedPlanId(recommendation?.variantId ?? normalizedPlans[0]?.id ?? null);
     setRecommendedPlanId(recommendation?.planId ?? normalizedPlans[0]?.planId ?? null);
     setPlanDiversity(diversity);
-  }, []);
+  }, [commitPlanOverrides]);
 
   const userAddedCourseIds = useCallback(() => manualCoursesRef.current.map(courseId), []);
 
@@ -381,7 +391,8 @@ export function ScheduleProvider({ children }) {
 
       const available = course => !courseIsAvoided(course, savedAvoidancesRef.current)
         && (course.formallyRequired || !avoidancesRef.current.some(entry => matchesTemporaryAvoidance(course, entry)));
-      const scheduled = target.schedule.filter(available);
+      // 目標方案換過課就用換過的版本（換課只改那個方案）。
+      const scheduled = planScheduleFor(target, planOverridesRef.current).filter(available);
       const unscheduled = (target.unscheduledCourses ?? []).filter(available);
       const missing = missingManualCourses(scheduled, manualCoursesRef.current);
       const added = missingManualCourses(unscheduled, missing);
@@ -398,6 +409,11 @@ export function ScheduleProvider({ children }) {
       if (generation !== accountGenerationRef.current || scheduleRef.current !== current) {
         return { success: false, message: '驗證期間課表已更新，請再試一次。' };
       }
+      // 離開的方案若換過課，記下離開前的最後狀態，切回來時看到的是同一份。
+      const leaving = recommendationRef.current?.variantId;
+      if (leaving && planOverridesRef.current.has(leaving)) {
+        commitPlanOverrides(withPlanOverride(planOverridesRef.current, leaving, current));
+      }
       scheduleRef.current = next;
       recommendationRef.current = {
         requestId: requestId ?? null,
@@ -412,7 +428,7 @@ export function ScheduleProvider({ children }) {
     });
     addQueueRef.current = operation.catch(() => undefined);
     return operation;
-  }, [rawPlans]);
+  }, [commitPlanOverrides, rawPlans]);
 
   // 目前選中的完整方案物件——課表以外的欄位（`unscheduledCourses`／
   // `watchedCourses`／`warnings`／`excludedCourses`／`planMetrics` 讀不到就得
@@ -701,9 +717,12 @@ export function ScheduleProvider({ children }) {
     return operation;
   }, [commitManualCourses, userIdentity]);
 
-  // Agent 的換課（ADR-036）：伺服器已挑好不衝堂、符合偏好的新課，這裡先驗證
+  // Agent 的換課（ADR-036）與課程格的「備選」：伺服器已挑好不衝堂、符合偏好的新課，這裡先驗證
   // 「拿掉舊課＋加入新課」整份課表，通過才真的移除與加入——驗證失敗時課表完全不動，
   // 不會出現舊課被拿掉、新課卻加不進去的半套狀態。
+  // 2026-11-28 起換課只改目前方案：新課不記成手動加入（否則會被帶進每個方案），
+  // 舊課也不加入本次避開（否則其他方案也拿不到它）。被換掉的若本來就是手動加入或鎖定的課，
+  // 才在手動清單裡換成新課。
   const applyCourseSwap = useCallback((swap) => {
     const account = accountGenerationRef.current;
     const operation = addQueueRef.current.then(async () => {
@@ -732,10 +751,16 @@ export function ScheduleProvider({ children }) {
       scheduleRef.current = proposed;
       setSchedule(proposed);
       setScheduleToSave(proposed);
+      const variantId = recommendationRef.current?.variantId;
+      if (variantId) commitPlanOverrides(withPlanOverride(planOverridesRef.current, variantId, proposed));
       const previous = manualCoursesRef.current.find(course => courseId(course) === removeId);
-      const added = previous?.planningLocked ? { ...incoming, planningLocked: true, preserveManualAdd: true } : incoming;
-      commitManualCourses([...manualCoursesRef.current.filter(course => courseId(course) !== removeId), added]);
-      recordWithdrawal(removed, null);
+      if (previous) {
+        const added = previous.planningLocked
+          ? { ...incoming, planningLocked: true, preserveManualAdd: previous.preserveManualAdd ?? false }
+          : incoming;
+        commitManualCourses([...manualCoursesRef.current.filter(course => courseId(course) !== removeId), added]);
+      }
+      recordWithdrawal(removed, null, false);
       emit(buildCourseEvent(INTERACTION_EVENT_TYPES.COURSE_SELECTED, incoming, {
         requestId: requestIdForAction(),
         source: courseSource(incoming, {
@@ -746,7 +771,7 @@ export function ScheduleProvider({ children }) {
     });
     addQueueRef.current = operation.catch(() => undefined);
     return operation;
-  }, [commitManualCourses, emit, recordWithdrawal, requestIdForAction]);
+  }, [commitManualCourses, commitPlanOverrides, emit, recordWithdrawal, requestIdForAction]);
 
   // 這次排課實際套用了哪些避開條件——由**伺服器**回報，不是前端自己推的。
   //

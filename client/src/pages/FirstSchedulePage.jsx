@@ -63,7 +63,7 @@ export default function FirstSchedulePage() {
   return (
     <main className="preference-journey-surface">
       <section className="preference-journey-panel">
-        <PreferenceJourneySteps current={4} />
+        <PreferenceJourneySteps current={5} />
         <header className="preference-page-header"><h1>完成排課</h1></header>
         {error ? (
           <>

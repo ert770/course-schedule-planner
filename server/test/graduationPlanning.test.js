@@ -359,3 +359,29 @@ test('沒有總學分資料時不套用這條規則', () => {
   assert.equal(result.graduationPlanning.creditFloorOnly, false);
   assert.equal(result.totalCredits, 13);
 });
+
+// 2026-11-28：使用者明確設定過學分範圍時，目標是最高學分；未設定的帳號維持「到最低學分就停」。
+test('設定過學分範圍（fillToMaxCredits）時，距離畢業很近也會補到接近最高學分', () => {
+  const base = { ...NEAR_GRADUATION_STUDENT, minCredits: 9, maxCredits: 25, graduationPlanning: overestimatedPlanning(126) };
+  const floorOnly = generateSchedule(nearGraduationCourses(), base, { planSet: 'primary-only' });
+  const filled = generateSchedule(nearGraduationCourses(), { ...base, fillToMaxCredits: true }, { planSet: 'primary-only' });
+
+  assert.ok(floorOnly.totalCredits < 12, `未設定時排到 ${floorOnly.totalCredits} 學分`);
+  assert.ok(filled.totalCredits > floorOnly.totalCredits, `設定後只排到 ${filled.totalCredits} 學分`);
+  assert.ok(filled.totalCredits <= 25);
+  assert.ok(filled.warnings.some(message => message.includes('依你設定的最高 25 學分')));
+});
+
+test('配額排完後，設定過學分範圍會繼續補課到上限內', () => {
+  const planning = {
+    ...nearGraduationPlanning(),
+    remainingSemesters: 1,
+    semesterTargets: { elective: 6, general: 4, external: 0 },
+  };
+  const base = { ...NEAR_GRADUATION_STUDENT, minCredits: 9, maxCredits: 25, graduationPlanning: planning };
+  const quotaOnly = generateSchedule(nearGraduationCourses(), base, { planSet: 'primary-only' });
+  const filled = generateSchedule(nearGraduationCourses(), { ...base, fillToMaxCredits: true }, { planSet: 'primary-only' });
+
+  assert.equal(quotaOnly.totalCredits, 10);
+  assert.ok(filled.totalCredits > 10 && filled.totalCredits <= 25, `排到 ${filled.totalCredits} 學分`);
+});

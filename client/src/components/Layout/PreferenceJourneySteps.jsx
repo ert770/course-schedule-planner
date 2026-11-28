@@ -1,7 +1,7 @@
 import { ArrowLeft, Check } from 'lucide-react';
 import './PreferenceJourneySteps.css';
 
-const setupSteps = ['資料使用', '修課紀錄', '排課偏好', '完成排課'];
+const setupSteps = ['資料使用', '修課紀錄', '排課偏好', '課程探索', '完成排課'];
 const explorationSteps = ['資料使用', '排課偏好', '課程探索'];
 
 export default function PreferenceJourneySteps({ current, exploration = false }) {

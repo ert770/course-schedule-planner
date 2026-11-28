@@ -65,3 +65,24 @@ describe('RP1 備選清單', () => {
     assert.equal(result.alternatives.length, ALTERNATIVE_LIMIT);
   });
 });
+
+describe('RP2 備選的速度與同課班次', () => {
+  test('不列被換掉那門課的其他班次', async () => {
+    const otherSection = course(20, '目前的通識', 'GE1', [block(4, 3, 4)]);
+    const result = await listAlternatives({ canonicalId: 'D1' }, { sectionId: 1, currentIds: [1, 2] }, deps({
+      searchPool: async () => [...pool, otherSection],
+    }));
+    assert.equal(result.alternatives.some(item => item.sectionId === 20), false);
+  });
+
+  test('只請排課限制（constraintsOnly），不查候選池', async () => {
+    let options = null;
+    await listAlternatives({ canonicalId: 'D1' }, { sectionId: 1, currentIds: [1, 2] }, deps({
+      prepare: async (_identity, _input, received) => {
+        options = received;
+        return { mergedConstraints: { maxCredits: 25, department: '資訊工程學系' } };
+      },
+    }));
+    assert.equal(options.constraintsOnly, true);
+  });
+});
