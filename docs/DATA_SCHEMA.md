@@ -1030,6 +1030,31 @@ conflict，不靜默覆寫。`resolveIdempotentAppend()` 目前只對傳入陣�
 文字向量服務只讀 `course_code`、`academic_year`、`semester`、`syllabus_text`、`source_key`：
 每個穩定課號取最新且有內容的學期，再從該學期同課號班次挑最長的大綱文字。
 
+## `Historical_Course_Tags` 歷史學期 rag_tag（migration 016，2026-11-29，#50）
+
+`Course_Sections.rag_tag` 只有 114-2 班次。113-1、113-2、114-1 修過、但 114-2 沒開的課，原本查不到標籤，
+在 s_vec 的修課證據中被記成 `historyWithoutVector` 而跳過。這張表保存這些學期的標籤，**只當歷史證據，不是可排的課**
+（不放進 `Course_Sections`，否則排課會把舊學期的課當成候選）。
+
+| 欄位 | 型別 | 說明 |
+| --- | --- | --- |
+| `course_code` | VARCHAR(45) | 正式課號；與 `Courses.subid3`、`Course_Syllabi.course_code` 同一套。主鍵之一 |
+| `academic_year` | SMALLINT | 民國學年。主鍵之一 |
+| `semester` | TINYINT | 1 上學期、2 下學期。主鍵之一 |
+| `course_name` | VARCHAR(255) | 課名（114-2 班次或課綱檔名；交換課可能是英文） |
+| `rag_tag` | JSON | 標準標籤陣列，格式同 `Course_Sections.rag_tag`；每個標籤都能以 `resolveInterestTag()` 解析 |
+| `tag_source` | VARCHAR(32) | `reuse_114_2`（114-2 只有一種標籤組合，直接沿用）、`section_intersection`（114-2 多班次取交集）、`regenerated`（從課綱、限定標準標籤表重新產生）、`name_match`（無課綱正文，同課名沿用）、`semantic_match`（無課綱正文，課名語意比對確認為同一門課後沿用） |
+| `source_ref` | VARCHAR(255) | 出處：114-2 班次、課綱鍵或沿用自哪門課 |
+| `generation_version` | VARCHAR(64) | 產生批次，目前 `historical-rag-tags-2026-11-28` |
+| `created_at` | DATETIME(3) | 寫入時間 |
+
+- 首批 5,006 筆（113-1：713、113-2：2,171、114-1：2,122），使用者 2026-11-29 審核通過後匯入。
+  不含整門不加標籤的課（論文、校外實習等 113 門）與找不到同一門課的無正文課程（383 筆）。
+- 太常見與上課方式類的標準標籤照原樣保存，由後端既有規則處理（s_tag 只採可學習標籤；s_vec 以 idf 與降權名單處理）。
+- 建表與匯入：`server/scripts/importHistoricalCourseTags.js`（預設 dry-run；`--apply --confirm-shared-mysql` 才寫入，
+  `--rollback` 刪表）。產生流程與審查檔見 `docs/CHANGE_REPORTS/2026-11-29-historical-course-tags-import.md`。
+- 後端尚未讀取這張表（下一步：s_vec 修課證據與歷史修課回饋的標籤快照改為在 114-2 查不到時查這裡）。
+
 ## 探索三種相近程度向量產物（2026-11-24，ADR-035）
 
 Git checkout 隨附 `server/simulation-runs/course-exploration-embeddings/index.json`。
