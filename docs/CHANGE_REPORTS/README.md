@@ -10,6 +10,8 @@
 
 - [換課只改目前方案、2選1 放回首次流程、問答拿掉中沙漏、備選加速](./2026-11-28-plan-swap-onboarding-quiz-alternatives.md)
 - [學分補到上限、探索候選範圍、起點分類、設定頁與課程主題問答](./2026-11-28-credits-explore-setup-quiz.md)
+- [畢業學分頁深色主題修正](./2026-11-28-graduation-dark-theme.md)
+- [設定頁可修改系所、年級、班級](./2026-11-28-edit-student-scope.md)
 - [首頁、Agent、查詢、探索與設定頁的 10 項修改](./2026-11-28-dashboard-agent-ux.md)
 
 ## 2026-11-27
