@@ -2,7 +2,7 @@
 // 構想見 docs/CHANGE_REPORTS/2026-10-14-cf-user-embedding-design.md 3.4。
 //
 // 設定頁列出最新一次已通過的選修／通識／系外選修。
-// 首頁只主動詢問有當期班次與可比對標籤的課。
+// 首頁主動詢問有可比對標籤的課：當期有班次的用當期標籤；當期沒開的用歷史標籤（#50，2026-11-29）。
 // 每門課附上目前的回答（未到期事件中最後一次）。唯讀：回答本身由 POST /api/interactions 寫入。
 
 import { ACTIVE_TERM, normalizeSemesterLabel } from '../data/activeTerm.js';
@@ -12,6 +12,7 @@ import { getCachedCourseCatalog } from './courseCatalogCache.js';
 import { getInteractionEventsForExport, hasPersonalizationConsent } from './interactionEventService.js';
 import { getUserPreferences } from './memoryService.js';
 import { getCourseTagIndex } from './userTagVectorService.js';
+import { historyTagVectors, loadHistoryTagLookup } from './historicalCourseTagService.js';
 
 const normalizeCode = value => String(value ?? '').trim().toUpperCase();
 
@@ -55,7 +56,7 @@ function latestResponses(events, now) {
 }
 
 /**
- * @param deps 測試用注入：`{ loadProfile, loadCourses, loadConsent, loadEvents, now }`。
+ * @param deps 測試用注入：`{ loadProfile, loadCourses, loadConsent, loadEvents, loadHistoryLookup, now }`。
  * @returns `{ consented, term, groups: [{ academicYear, semester, courses: [...] }], pendingCount, excluded }`
  */
 export async function getHistoryFeedbackCourses(identity, deps = {}) {
@@ -70,6 +71,8 @@ export async function getHistoryFeedbackCourses(identity, deps = {}) {
   const sections = currentSectionByCode(courses);
   const events = deps.loadEvents ? await deps.loadEvents(identity) : await getInteractionEventsForExport(identity);
   const responses = latestResponses(events, now);
+  const lookup = await (deps.loadHistoryLookup ?? (deps.loadCourses ? async () => new Map() : loadHistoryTagLookup))();
+  const archived = historyTagVectors(profile?.courseHistory ?? [], index, lookup);
 
   const excluded = { noTags: 0, notOfferedThisTerm: 0 };
   const groups = new Map();
@@ -77,9 +80,11 @@ export async function getHistoryFeedbackCourses(identity, deps = {}) {
     const code = normalizeCode(entry.courseCode);
     const sectionId = sections.get(code) ?? null;
     const hasTags = index.vectors.get(code)?.norm > 0;
-    const availableForInitialReview = sectionId !== null && hasTags;
-    if (sectionId === null) excluded.notOfferedThisTerm += 1;
-    else if (!hasTags) excluded.noTags += 1;
+    // 當期沒開但有歷史標籤的課也能詢問；sectionId 仍是 null，事件的標籤快照改查歷史標籤。
+    const hasArchivedTags = sectionId === null && archived.has(code);
+    const availableForInitialReview = (sectionId !== null && hasTags) || hasArchivedTags;
+    if (sectionId === null && !hasArchivedTags) excluded.notOfferedThisTerm += 1;
+    else if (sectionId !== null && !hasTags) excluded.noTags += 1;
     const key = termKey(entry);
     if (!groups.has(key)) {
       groups.set(key, { academicYear: Number(entry.academicYear) || null, semester: Number(entry.semester) || null, courses: [] });

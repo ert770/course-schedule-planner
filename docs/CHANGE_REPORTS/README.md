@@ -4,6 +4,7 @@
 
 ## 2026-11-29
 
+- [歷史修課標籤接進 s_tag 與 s_vec（#50 後半）](./2026-11-29-historical-tags-into-stag-svec.md)
 - [歷史學期 rag_tag 產生與匯入共用 MySQL（#50）](./2026-11-29-historical-course-tags-import.md)
 
 ## 2026-11-28

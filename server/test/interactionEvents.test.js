@@ -1,4 +1,5 @@
 import { after, before, beforeEach, describe, test } from 'node:test';
+import { buildHistoryTagLookup } from '../src/services/historicalCourseTagService.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -1016,13 +1017,26 @@ describe('階段 5 歷史修課回饋（history_course_feedback）', () => {
     const result = await recordInteractionEvents(identityA, [
       draft({ course: { catalogCourseCode: 'IECS3002', sectionId: null } }),
       draft({ course: { catalogCourseCode: 'IECS9999', sectionId: null } }),
-    ], { loadProfile });
+    ], { loadProfile, loadHistoryLookup: async () => new Map() });
     assert.equal(result.recorded, 1);
     assert.equal(result.results[1].status, 'rejected');
     const [event] = await getInteractionEventsForExport(identityA);
     assert.deepEqual(event.course, { catalogCourseCode: 'IECS3002', sectionId: null });
     assert.equal(event.tagInterestSnapshot ?? null, null);
     assert.equal(event.interestFeedback.response, 'liked');
+  });
+
+  // #50：當期沒開的歷史課，依本人修課的學期與課號查歷史標籤，產生標籤證據。
+  test('HF-6 沒有當期班次的歷史課有歷史標籤時，快照以歷史標籤為證據', async () => {
+    await grantPersonalization(identityA);
+    const lookup = buildHistoryTagLookup([{ courseCode: 'IECS3002', academicYear: 113, semester: 1, ragTag: [tag.name] }], []);
+    const result = await recordInteractionEvents(identityA, [
+      draft({ course: { catalogCourseCode: 'IECS3002', sectionId: null } }),
+    ], { loadProfile, loadHistoryLookup: async () => lookup });
+    assert.equal(result.recorded, 1);
+    const [event] = await getInteractionEventsForExport(identityA);
+    assert.deepEqual(event.course, { catalogCourseCode: 'IECS3002', sectionId: null });
+    assert.deepEqual(event.tagInterestSnapshot.evidenceTagIds, [tag.id]);
   });
 
   test('HF-3 來源、回答與標籤欄位的格式限制', async () => {

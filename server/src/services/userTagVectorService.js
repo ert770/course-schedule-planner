@@ -11,6 +11,7 @@ import { PRIVACY_RETENTION } from '../data/privacyPolicy.js';
 import { getInteractionEventsForExport, hasPersonalizationConsent } from './interactionEventService.js';
 import { buildCourseTagVectors, buildTagSimilarity } from '../skills/tagVectorSpace.js';
 import { buildUserTagVector } from '../skills/userTagVector.js';
+import { historyTagVectors, loadHistoryTagLookup } from './historicalCourseTagService.js';
 
 const neighborTable = JSON.parse(
   fs.readFileSync(new URL('../data/tagVectorNeighbors.json', import.meta.url), 'utf8'),
@@ -49,7 +50,7 @@ async function defaultLoadEvents(identity, now) {
  * @param identity  resolveIdentity() 的結果
  * @param profile   getUserPreferences() 的結果（讀 courseHistory 與興趣）
  * @param courses   課程陣列（建立課程向量）
- * @param deps      測試用注入：{ loadEvents, now }
+ * @param deps      測試用注入：{ loadEvents, now, loadHistoryLookup }
  * @returns { consented, user, index, similarity }；未同意時 user 為 null。
  */
 export async function loadUserTagVectorContext(identity, profile, courses, deps = {}) {
@@ -59,13 +60,18 @@ export async function loadUserTagVectorContext(identity, profile, courses, deps 
     : await defaultLoadEvents(identity, now);
   const index = getCourseTagIndex(courses);
   if (!consented) return { consented: false, user: null, index, similarity: getTagSimilarity() };
+  const courseHistory = Array.isArray(profile?.courseHistory) ? profile.courseHistory : [];
+  // #50：修過、但當期沒開的課用歷史標籤建向量。測試注入事件而沒注入查表時不讀資料庫。
+  const loadLookup = deps.loadHistoryLookup ?? (deps.loadEvents ? async () => new Map() : loadHistoryTagLookup);
+  const historyVectors = historyTagVectors(courseHistory, index, await loadLookup());
   const user = buildUserTagVector({
-    courseHistory: Array.isArray(profile?.courseHistory) ? profile.courseHistory : [],
+    courseHistory,
     events,
     prefs: profile ?? {},
     index,
     activeTerm: ACTIVE_TERM,
     now: now.toISOString(),
+    historyVectors,
   });
   return { consented: true, user, index, similarity: getTagSimilarity() };
 }

@@ -1053,7 +1053,10 @@ conflict，不靜默覆寫。`resolveIdempotentAppend()` 目前只對傳入陣�
 - 太常見與上課方式類的標準標籤照原樣保存，由後端既有規則處理（s_tag 只採可學習標籤；s_vec 以 idf 與降權名單處理）。
 - 建表與匯入：`server/scripts/importHistoricalCourseTags.js`（預設 dry-run；`--apply --confirm-shared-mysql` 才寫入，
   `--rollback` 刪表）。產生流程與審查檔見 `docs/CHANGE_REPORTS/2026-11-29-historical-course-tags-import.md`。
-- 後端尚未讀取這張表（下一步：s_vec 修課證據與歷史修課回饋的標籤快照改為在 114-2 查不到時查這裡）。
+- **後端讀取（2026-11-29）**：`database.js` 的 `getHistoricalCourseTags()` 第一次用到時讀整張表並一直留在記憶體（資料不會再改，不設過期）。
+  `services/historicalCourseTagService.js` 依「修課學期 → 課號」查標籤：當學期（113-1～114-1 查本表、當期查 `Course_Sections`），
+  查不到取同課號最接近的學期（同距離取較新）。用在 s_vec 的修課證據與回饋事件向量、歷史修課回饋視窗，以及
+  `history_course_feedback` 事件的標籤快照（s_tag）。舊課只當證據，不進排課候選，也不改當期索引的 idf。
 
 ## 探索三種相近程度向量產物（2026-11-24，ADR-035）
 

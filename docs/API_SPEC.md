@@ -357,7 +357,9 @@ category 時維持 F7，只回傳本人班級及同年級合班；明確指定 `
 `consented: false`、`groups` 為空陣列。
 
 依學期由近到遠列出最新一次已通過、畢業分類為選修／通識／系外選修的課。
-設定頁可以編輯全部回傳課程。當期有班次及可比對標籤的課才會由首頁主動詢問。
+設定頁可以編輯全部回傳課程。有可比對標籤的課由首頁主動詢問：當期有班次的用當期標籤；
+**當期沒開的課依「修課學期 → 課號」查 `Historical_Course_Tags`，有標籤也會詢問**（2026-11-29，#50），
+這時 `sectionId` 為 `null`。
 
 ```json
 {
@@ -378,7 +380,9 @@ category 時維持 F7，只回傳本人班級及同年級合班；明確指定 `
 
 - `response`：未到期事件中最後一次的回答（`liked`／`neutral`／`disliked`），沒回答過為 `null`。
 - `sectionId`：當期沒有可對應的班次時為 `null`，仍可用本人修課紀錄的課號提交喜好。
-- `pendingCount`：`availableForInitialReview` 為 true 且尚未回答的課數。`excluded` 計算因無當期班次或缺標籤而未列入首頁詢問的課數。
+  伺服器建立標籤快照時改查歷史標籤（同學期同課號，查不到取同課號最接近的學期，再查不到才不建快照），
+  所以這類回饋也會進入 s_tag 與 s_vec。
+- `pendingCount`：`availableForInitialReview` 為 true 且尚未回答的課數。`excluded` 計算未列入首頁詢問的課數：`notOfferedThisTerm` 是當期沒開且查不到歷史標籤的課，`noTags` 是當期有開但沒有標籤的課。
   前端在排課主頁 `pendingCount > 0` 時自動跳出一次；
   「稍後再說」會把這批課都記為 `neutral`，同一批課不再自動跳出。
 

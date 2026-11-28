@@ -75,10 +75,12 @@ function termOrdinal(year, semester) {
  * @param input.index           buildCourseTagVectors() 的結果
  * @param input.activeTerm      { academicYear, semester }
  * @param input.excludeCourseCodes  評估用：把這些課號的歷史與事件排除（留一法）
+ * @param input.historyVectors  修過、但當期索引沒有向量的課（#50 歷史標籤）：Map<課號, { weights, norm }>。
+ *                              只用來當修課證據與回饋事件的向量，不是候選課。
  */
 export function buildUserTagVector({
   courseHistory = [], events = [], prefs = {}, index, activeTerm, now = null,
-  excludeCourseCodes = [], options = {},
+  excludeCourseCodes = [], options = {}, historyVectors = new Map(),
 } = {}) {
   const settings = { ...USER_TAG_VECTOR_DEFAULTS, ...options };
   const excluded = new Set(excludeCourseCodes.map(normalizeCode));
@@ -89,7 +91,7 @@ export function buildUserTagVector({
   // 探索卡的沒興趣只把選到的標籤放進負向向量，課的其他標籤仍可能讓它排在前面（2026-10-15 Persona 實測）。
   const rejectedCourseCodes = new Set();
   const sources = {
-    explicitTags: 0, historyCourses: 0, historyWithoutVector: 0, historyDisliked: 0,
+    explicitTags: 0, historyCourses: 0, historyWithoutVector: 0, historyDisliked: 0, historyFromArchive: 0,
     positiveEvents: 0, negativeEvents: 0,
   };
 
@@ -118,11 +120,14 @@ export function buildUserTagVector({
     const code = normalizeCode(entry.courseCode);
     if (excluded.has(code)) continue;
     if (dislikedHistory.has(code)) { sources.historyDisliked += 1; continue; }
-    const vector = unit(index.vectors.get(code)?.weights ?? new Map());
+    const current = index.vectors.get(code);
+    const archived = current?.norm > 0 ? null : historyVectors.get(code);
+    const vector = unit(current?.norm > 0 ? current.weights : (archived?.weights ?? new Map()));
     if (!vector) {
       sources.historyWithoutVector += 1;
       continue;
     }
+    if (archived) sources.historyFromArchive += 1;
     const ordinal = termOrdinal(entry.academicYear, entry.semester);
     const termsAgo = activeOrdinal !== null && ordinal !== null ? Math.max(0, activeOrdinal - ordinal) : 0;
     const weight = settings.historyWeight * Math.pow(settings.historyTermDecay, termsAgo);
@@ -138,7 +143,7 @@ export function buildUserTagVector({
     if (code && item.weight < 0) rejectedCourseCodes.add(code);
     const courseVector = item.event.eventType === 'interest_exploration_feedback'
       ? null
-      : index.vectors.get(code)?.weights;
+      : (index.vectors.get(code)?.norm > 0 ? index.vectors.get(code).weights : historyVectors.get(code)?.weights);
     const vector = unit(courseVector?.size ? courseVector : vectorFromTagIds(item.tagIds, index));
     if (!vector) continue;
     if (item.weight > 0) {

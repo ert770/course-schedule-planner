@@ -894,6 +894,34 @@ export async function getCourseSyllabusVectorDocuments() {
   return getCachedMysqlCourseSyllabusVectorDocuments();
 }
 
+// #50：113-1～114-1 的歷史 rag_tag（Historical_Course_Tags）。資料不會再改，所以第一次讀到後一直留在記憶體，
+// 不設過期；讀取失敗不保存，下次呼叫再試。沒有設定 MySQL 時回空陣列。
+let historicalCourseTagsPromise = null;
+export async function getHistoricalCourseTags() {
+  if (!isMysqlConfigured()) return [];
+  if (!historicalCourseTagsPromise) {
+    historicalCourseTagsPromise = queryRows(`
+      SELECT \`course_code\`, \`academic_year\`, \`semester\`, \`course_name\`, \`rag_tag\`, \`tag_source\`
+      FROM \`Historical_Course_Tags\`
+    `).then(rows => rows.map(row => ({
+      courseCode: row.course_code,
+      academicYear: Number(row.academic_year),
+      semester: Number(row.semester),
+      courseName: row.course_name,
+      ragTag: parseJson(row.rag_tag, []),
+      tagSource: row.tag_source,
+    }))).catch(error => {
+      historicalCourseTagsPromise = null;
+      throw error;
+    });
+  }
+  return historicalCourseTagsPromise;
+}
+
+export function resetHistoricalCourseTagsCacheForTests() {
+  historicalCourseTagsPromise = null;
+}
+
 async function fetchMysqlReviewsUncached() {
   // 評價資料表為 `Course_Reviews`（單數），以 selection_code 關聯 Course_Sections。
   // 舊程式碼查的 `Courses_Reviews` 並不存在，且欄位結構完全不同。

@@ -38,6 +38,7 @@ import { SCORING_POLICY_VERSION } from '../skills/scoringPolicy.js';
 import { buildStudentScope } from '../skills/courseScope.js';
 import { buildTagInterestSnapshot } from '../skills/tagInterestLearning.js';
 import { getPassedNonRequiredAttempts } from '../data/courseHistory.js';
+import { loadHistoryTagLookup, resolveHistoryTags } from './historicalCourseTagService.js';
 import { getUserPreferences } from './memoryService.js';
 
 // 產生這批推薦的模型版本。#7 用連續權重向量取代固定 variant 時要一併改這個值，
@@ -232,11 +233,37 @@ const TAG_INTEREST_EVENT_TYPES = new Set([
   INTERACTION_EVENT_TYPES.RECOMMENDATION_ACCEPTED,
 ]);
 
+// #50：當期沒開的歷史課，依本人修課紀錄的學期與課號查歷史標籤，組成快照用的課程。
+// 回饋只針對已通過的非必修課（assertProvenance 已驗證），所以類別一律是選修。查不到標籤回 null。
+async function resolveArchivedHistoryCourse(identity, event, options) {
+  const code = String(event.course.catalogCourseCode ?? '').trim().toUpperCase();
+  const profile = options.loadProfile ? await options.loadProfile(identity) : await getUserPreferences(identity);
+  const attempt = getPassedNonRequiredAttempts(profile?.courseHistory ?? [])
+    .find(entry => String(entry.courseCode ?? '').trim().toUpperCase() === code);
+  if (!attempt) return null;
+  const lookup = await (options.loadHistoryLookup ?? loadHistoryTagLookup)();
+  const resolved = resolveHistoryTags(lookup, code, attempt.academicYear, attempt.semester);
+  if (!resolved) return null;
+  return {
+    course: { sectionId: null, catalogCourseCode: code, category: '選修', ragTag: resolved.ragTag },
+    profile,
+  };
+}
+
 async function buildServerTagInterestSnapshot(identity, event, options = {}) {
   if (!TAG_INTEREST_EVENT_TYPES.has(event.eventType) || !event.course) return null;
-  // 沒有當期班次的歷史課仍能保存本人評價，不產生班次標籤證據。
+  // 沒有當期班次的歷史課：改查歷史標籤（#50）；查不到時仍只保存本人評價，不產生標籤證據。
   if (event.eventType === INTERACTION_EVENT_TYPES.HISTORY_COURSE_FEEDBACK
-    && event.course.sectionId === null) return null;
+    && event.course.sectionId === null) {
+    let archived = null;
+    try {
+      archived = await resolveArchivedHistoryCourse(identity, event, options);
+    } catch (error) {
+      logger.warn(`無法讀取歷史課程標籤：${error.message}`, { label: 'TagInterest' });
+    }
+    if (!archived) return null;
+    return buildTagInterestSnapshot(event, archived.course, buildStudentScope(archived.profile ?? {}));
+  }
   let course = options.tagInterestContext?.course ?? null;
   let profile = options.tagInterestContext?.profile ?? null;
 
