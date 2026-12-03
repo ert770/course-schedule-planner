@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ShieldCheck, Download, Trash2, RotateCcw, ArrowLeft } from 'lucide-react';
+import { ShieldCheck, Download, Trash2, RotateCcw, ArrowLeft, Info } from 'lucide-react';
 import { privacyAPI } from '../services/api';
 import { useAuth } from '../contexts/useAuth';
-import PreferenceSourceBadge from '../components/Profile/PreferenceSourceBadge';
 import PreferenceJourneySteps from '../components/Layout/PreferenceJourneySteps';
 
 const SERVICE = 'service_processing';
@@ -21,21 +20,22 @@ export default function PrivacyPage() {
   });
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
-  const [personalization, setPersonalization] = useState(null);
   const [resetting, setResetting] = useState(false);
-
-  const loadPersonalization = () => {
-    privacyAPI.getPersonalization().then(setPersonalization).catch(() => setPersonalization(null));
+  // 各用途的說明與資料保存方式預設收合，按標題右側的 ⓘ 才展開（2026-12-03 使用者要求）。
+  const [openInfo, setOpenInfo] = useState(new Set());
+  const toggleInfo = (key, event) => {
+    event?.preventDefault();
+    setOpenInfo(current => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
   };
 
   useEffect(() => {
     privacyAPI.getPolicy().then(setPolicy).catch(err => setMessage(err.message));
   }, []);
-
-  useEffect(() => {
-    if (privacyStatus?.requiresAction) return;
-    loadPersonalization();
-  }, [privacyStatus?.requiresAction]);
 
   useEffect(() => {
     if (!privacyStatus) return;
@@ -63,7 +63,6 @@ export default function PrivacyPage() {
       await privacyAPI.updateConsents(choices);
       const status = await refreshPrivacy();
       setMessage('資料使用設定已儲存。');
-      loadPersonalization();
       if (status && !status.requiresAction) {
         navigate('/', { replace: true });
       }
@@ -81,7 +80,6 @@ export default function PrivacyPage() {
     try {
       const result = await privacyAPI.resetPersonalization();
       setMessage(`已重設個人化：清除 ${result.learnedWeightsDeleted} 筆學習結果與 ${result.interactionEventsDeleted} 筆互動事件；顯式偏好仍保留。`);
-      loadPersonalization();
     } catch (err) { setMessage(err.message); }
     finally { setResetting(false); }
   };
@@ -175,31 +173,31 @@ export default function PrivacyPage() {
                   ...(id === PERSONALIZATION && !event.target.checked ? { [COLLABORATIVE]: false } : {}),
                 }))}
               />
-              <span><strong>{purpose?.title || id}{purpose?.required ? '（必要）' : '（可選）'}</strong><small>{purpose?.description}</small></span>
+              <span>
+                <span className="privacy-purpose-title">
+                  <strong>{purpose?.title || id}{purpose?.required ? '（必要）' : '（可選）'}</strong>
+                  {purpose?.description && (
+                    <button type="button" className="privacy-info-button" aria-expanded={openInfo.has(id)}
+                      aria-label={`${purpose?.title || id}的詳細資訊`} title="詳細資訊" onClick={event => toggleInfo(id, event)}>
+                      <Info size={16} />
+                    </button>
+                  )}
+                </span>
+                {openInfo.has(id) && <small>{purpose?.description}</small>}
+              </span>
             </label>
           );
         })}
 
-        {personalization && (
-          <div className="privacy-personalization">
-            <h3 className="privacy-personalization-title">目前的個人化來源</h3>
-            <PreferenceSourceBadge variant="detail" personalization={personalization} />
-            <button
-              className="privacy-reset"
-              id="privacy-reset-personalization"
-              disabled={resetting}
-              onClick={resetPersonalization}
-            >
-              <RotateCcw size={15} /> {resetting ? '重設中…' : '重設學到的偏好'}
-            </button>
-          </div>
-        )}
-
-        <div className="privacy-facts">
+        <button type="button" className="privacy-info-toggle" id="privacy-facts-toggle" aria-expanded={openInfo.has('facts')}
+          onClick={() => toggleInfo('facts')}>
+          <Info size={16} /> 資料保存方式
+        </button>
+        {openInfo.has('facts') && <div className="privacy-facts" id="privacy-facts">
           <p>Raw Chat：AES-256-GCM 加密，保存 {retention?.rawChatDays ?? 30} 天，只供對話連續性，不用於個人化學習或研究。</p>
           <p>結構化偏好：你確認後寫入 Profile，因此清除 Raw Chat 不會清掉「不排早八」等偏好。</p>
           <p>研究：只輸出至少 {retention?.researchMinimumCohortSize ?? 5} 人的彙總統計，不輸出逐筆事件或完整修課歷史。</p>
-        </div>
+        </div>}
 
         {message && <div className="privacy-message" role="status">{message}</div>}
         <button className="privacy-primary" id="privacy-save" disabled={!choices[SERVICE] || saving} onClick={save}>
@@ -209,6 +207,11 @@ export default function PrivacyPage() {
         <div className="privacy-actions">
           <button onClick={download}><Download size={16} /> 匯出我的資料</button>
           <button onClick={clearChat}><Trash2 size={16} /> 清除 Raw Chat</button>
+          {!privacyStatus?.requiresAction && (
+            <button id="privacy-reset-personalization" disabled={resetting} onClick={resetPersonalization}>
+              <RotateCcw size={16} /> {resetting ? '重設中…' : '重設學到的偏好'}
+            </button>
+          )}
           <button className="privacy-danger" onClick={deleteData}><Trash2 size={16} /> 刪除帳號與資料</button>
           {/* 原本最下方的返回首頁按鈕已移除 */}
         </div>

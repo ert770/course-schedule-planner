@@ -13,6 +13,7 @@
 // 2026-11-24 起（ADR-035）：課名、課程說明、課程主題三種相近程度（離線 OpenAI 向量）取平均，
 // ≥ 0.55 才列出；寧可少列或不列，也不拿不相干的課湊滿 5 門。取代 ADR-033 的「文字向量＋主題標籤門檻」。
 // 不計入畢業學分的課（體育、國防科技、班級活動）與實習課不當起點也不推薦。
+import { isApplicationInternship } from '../data/internshipCourse.js';
 import { getAll } from '../db/database.js';
 import { ACTIVE_TERM } from '../data/activeTerm.js';
 import { getLatestAttemptsByCourseCode, getPassedCourseCodes } from '../data/courseHistory.js';
@@ -47,7 +48,8 @@ export function isExcludedFromExploration(name, courseCode = null) {
   const text = String(name ?? '').trim();
   return Boolean(getNonGraduationCategory({ name: text }))
     || isCommonRequiredCourse({ courseCode, courseName: text })
-    || isPracticeName(text);
+    || isPracticeName(text)
+    || isApplicationInternship({ name: text, courseCode });
 }
 
 // 「依你的修課與興趣」模式：標籤空間使用者向量（階段 3）＋標籤相近表（階段 2）。
@@ -230,7 +232,7 @@ function buildCandidates(courses, category, scope, passedCodes, entries, { serie
 
   return groupByCourseCode(sections)
     // 整門都是實習的課不推薦；講課底下的實習班（課號加 P）仍和講課併成同一張卡片。
-    .filter(group => !group.sections.every(section => isPracticeName(section.name)))
+    .filter(group => !group.sections.every(section => isPracticeName(section.name) || isApplicationInternship(section)))
     .map(group => {
       const [first] = group.sections;
       const isGeneral = category === CATEGORY_GENERAL_EDUCATION;

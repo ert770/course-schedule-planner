@@ -19,6 +19,7 @@ import {
 } from './courseScope.js';
 import { annotateCourseCategory, refineOutsideElectiveScopeReason } from './courseCategory.js';
 import { evaluateOutsideElective } from './outsideElective.js';
+import { INTERNSHIP_EXCLUSION_REASON, isApplicationInternship } from '../data/internshipCourse.js';
 import { ACTIVE_TERM } from '../data/activeTerm.js';
 import {
   countsTowardGraduation,
@@ -2138,6 +2139,13 @@ function prepareCandidates(candidateCourses, scope, explicitIds = new Set(), rev
         });
         continue;
       }
+    }
+
+    // 校外、企業實習須另外申請，系統不自動排入；使用者明確指定的保留。
+    if (isApplicationInternship(course) && !explicitIds.has(Number(course.id))
+      && !failedRequiredCodes.has(course.catalogCourseCode)) {
+      exclusions.push({ course, reason: INTERNSHIP_EXCLUSION_REASON, constraintId: 'INTERNSHIP_APPLICATION_REQUIRED' });
+      continue;
     }
 
     // 同系選修的 target_grade 是開課年級，不是限修年級（#13C-5）：放行，

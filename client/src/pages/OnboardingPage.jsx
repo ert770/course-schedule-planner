@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { ArrowRight, Loader2, ShieldCheck } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import PreferenceJourneySteps, { PreferenceBackButton } from '../components/Layout/PreferenceJourneySteps';
-import PreferenceSourceBadge from '../components/Profile/PreferenceSourceBadge';
 import { useAuth } from '../contexts/useAuth';
 import { privacyAPI } from '../services/api';
 import { consentChoicesFromStatus, consentChoicesToPayload } from '../services/privacyConsentAdapter';
@@ -33,7 +32,6 @@ export default function OnboardingPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [consents, setConsents] = useState(null);
-  const [personalization, setPersonalization] = useState(null);
   const [policyVersion, setPolicyVersion] = useState('');
 
   useEffect(() => {
@@ -50,11 +48,6 @@ export default function OnboardingPage() {
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
-    privacyAPI.getPersonalization()
-      .then(data => {
-        if (!cancelled && data) setPersonalization(data);
-      })
-      .catch(() => {});
     return () => { cancelled = true; };
   }, [loadAttempt]);
 
@@ -137,12 +130,6 @@ export default function OnboardingPage() {
                 </span>
               </label>
             ))}
-            {personalization && (
-              <div className="preference-consent-source">
-                <strong>目前個人化來源：</strong>
-                <PreferenceSourceBadge variant="compact" personalization={personalization} />
-              </div>
-            )}
           </div>
         )}
         <p className="preference-consent-foot">

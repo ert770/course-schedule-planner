@@ -3,6 +3,7 @@
 // 課表上其他課的時段固定，找「不衝堂、可修、沒修過、符合已存偏好」的班次。
 // 只用伺服器端的事實（目前課表的 sectionId、課程資料、已存偏好），不依賴前端或模型記得時間。
 
+import { isApplicationInternship } from '../data/internshipCourse.js';
 import { getCachedCourseCatalog } from './courseCatalogCache.js';
 import { buildStudentScope } from '../skills/courseScope.js';
 import {
@@ -29,6 +30,7 @@ export const REPLACEMENT_EXCLUSION_LABELS = Object.freeze({
   passed: '已經修過',
   ineligible: '資格不符',
   noTime: '沒有上課時間',
+  internship: '校外或企業實習須另外申請',
   timeConflict: '與課表上其他課衝堂',
   preference: '不符合已存的排課偏好（早八、星期一排空、午休、不能上課的時段或避開教師）',
 });
@@ -51,6 +53,7 @@ function replacementExclusionReason(course, state) {
   if (state.removedIds.has(id)) return 'removedThisSession';
   if (course.eligibility === 'ineligible') return 'ineligible';
   if (getTimeBlocks(course).length === 0) return 'noTime';
+  if (isApplicationInternship(course)) return 'internship';
   if (course.catalogCourseCode && state.passed.has(course.catalogCourseCode)) return 'passed';
   if (state.usedKeys.has(getCourseKey(course))) return 'sameCourse';
   if (state.others.some(other => timeConflict(other, course))) return 'timeConflict';

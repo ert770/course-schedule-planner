@@ -1,3 +1,4 @@
+import { isApplicationInternship } from '../data/internshipCourse.js';
 import { getAll } from '../db/database.js';
 import { ACTIVE_TERM, normalizeSemesterLabel } from '../data/activeTerm.js';
 import {
@@ -110,6 +111,7 @@ export function buildInterestExplorationCards(courseSections, profile = {}, opti
     if (!courseCode || passedCodes.has(courseCode)) continue;
     if (!isSeriesLevelReachable(course.name, seriesLevels)) continue;
     if (course.category === CATEGORY_REQUIRED || course.type === CATEGORY_REQUIRED) continue;
+    if (isApplicationInternship(course)) continue;
     if (course.eligibility === 'unknown' || course.eligibility === 'ineligible') continue;
     if (course.outsideElective?.eligible === false || !hasSchedule(course)) continue;
 

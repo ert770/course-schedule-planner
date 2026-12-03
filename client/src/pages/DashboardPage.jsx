@@ -1060,6 +1060,7 @@ function Dashboard({ user, userIdentity }) {
               savedSelections={savedProfile.interestSelections}
               savedSummary={savedProfile.interestSummary}
               confirmLabel="確認課程主題"
+              directEdit
               onConfirm={async selections => {
                 if (await persistDashboardPreferences({ interestSelections: selections })) setEditingTopics(false);
               }}

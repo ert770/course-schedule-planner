@@ -1,3 +1,4 @@
+import { isApplicationInternship } from '../data/internshipCourse.js';
 import { Router } from 'express';
 import { getAll } from '../db/database.js';
 import {
@@ -21,8 +22,35 @@ import {
   getPassedCourseCodes,
   getEarnedCreditsAttribution,
 } from '../data/courseHistory.js';
+import { classifyCsCourse, CATEGORY_CORE_ELECTIVE } from '../data/csCurriculum.js';
 
 export { resolveRequiredCredits };
+
+// 資工系「本系選修」拆成核心選修與一般選修（114 學年度必選修科目表：核心 12、選修 16）。
+// 核心選修超過 12 學分的部分計入一般選修（2026-12-03 使用者決定）；不在核心清單上的本系選修都算一般。
+// 只有資工系有科目表分類，其他系所回傳 null，畫面不顯示拆分。
+export const CS_CORE_ELECTIVE_CREDITS = 12;
+export const GRADUATION_RECOMMENDATION_LIMIT = 20;
+export function buildElectiveBreakdown({ department, electiveCourses = [], electiveRequired = null } = {}) {
+  if (department !== '資訊工程學系' || !Number.isFinite(electiveRequired)) return null;
+  let coreEarned = 0;
+  let total = 0;
+  for (const course of electiveCourses) {
+    const credits = Number(course.credits) || 0;
+    total += credits;
+    const classified = classifyCsCourse({ catalogCourseCode: course.courseCode, name: course.courseName });
+    if (classified?.category === CATEGORY_CORE_ELECTIVE) coreEarned += credits;
+  }
+  const coreRequired = CS_CORE_ELECTIVE_CREDITS;
+  const generalRequired = Math.max(0, electiveRequired - coreRequired);
+  const coreCounted = Math.min(coreEarned, coreRequired);
+  const generalEarned = total - coreCounted;
+  return {
+    core: { required: coreRequired, earned: coreEarned, gap: Math.max(0, coreRequired - coreEarned) },
+    general: { required: generalRequired, earned: generalEarned, gap: Math.max(0, generalRequired - generalEarned) },
+    source: '114 學年度資訊工程學系必選修科目表',
+  };
+}
 
 const router = Router();
 
@@ -128,6 +156,8 @@ export function buildCreditRecommendations({
     // 沿用既有判定，不自己另寫 0 學分規則——`LAND2012P` 那類 1 學分實習
     // 已經證明學分數不是可靠判準。
     if (!countsTowardGraduation(course)) continue;
+    // 校外、企業實習須另外申請，不當成補學分建議。
+    if (isApplicationInternship(course)) continue;
 
     const annotated = annotateCourseCategory(course, scope);
     if (annotated.eligibility === 'ineligible') continue;
@@ -323,6 +353,8 @@ async function handleGraduation(req, res) {
       gaps,
       passedCourseCodes,
       rule,
+      // 畢業頁以課程卡列出，一次給 20 門（2026-12-03 使用者要求；預設 3 門留給其他呼叫端）。
+      limit: GRADUATION_RECOMMENDATION_LIMIT,
     });
 
     res.json({
@@ -339,6 +371,12 @@ async function handleGraduation(req, res) {
       // 通識拆成基礎必修／選修兩個缺口。`gaps.general` 維持總數不變（向後相容），
       // 這裡是額外的細分——先前系統只知道「通識共缺 N」，不知道缺在哪一邊。
       generalEducation,
+      // 本系選修拆成核心／一般（只有資工系）。`gaps.elective` 維持總數不變。
+      electiveBreakdown: attribution ? buildElectiveBreakdown({
+        department,
+        electiveCourses: attribution.elective.courses,
+        electiveRequired: required?.elective,
+      }) : null,
       // 這次用的是哪一版規則、從哪來、是不是退回了預設版本。
       ruleVersion: rule.ruleVersion,
       ruleSource: rule.ruleSource,

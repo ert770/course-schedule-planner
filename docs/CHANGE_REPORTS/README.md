@@ -2,8 +2,13 @@
 
 本清單依變更報告新增時間排序，從新到舊排列。
 
+## 2026-12-03
+
+- [課程主題直接調整、畢業頁拆核心與一般選修、隱私頁說明收合](./2026-12-03-topic-edit-elective-breakdown-privacy.md)
+
 ## 2026-11-29
 
+- [校外、企業實習不主動推薦](./2026-11-29-exclude-application-internships.md)
 - [歷史修課標籤接進 s_tag 與 s_vec（#50 後半）](./2026-11-29-historical-tags-into-stag-svec.md)
 - [歷史學期 rag_tag 產生與匯入共用 MySQL（#50）](./2026-11-29-historical-course-tags-import.md)
 

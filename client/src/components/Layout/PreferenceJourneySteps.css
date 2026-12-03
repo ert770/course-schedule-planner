@@ -27,7 +27,6 @@
 .preference-consent-submit:disabled { opacity: .6; cursor: not-allowed; }
 .preference-consent-status { margin-top: 14px; }
 .preference-consent-status button { margin-top: 8px; }
-.preference-consent-source { margin-top: 14px; padding-block: 8px; font-size: .85rem; }
 #setup-page .setup-card { padding: clamp(16px, 4vw, 32px); text-align: left; }
 #setup-page .setup-content { display: flex; flex-direction: column; gap: 12px; }
 #setup-page .setup-footer { display: block; margin-top: 20px; }
