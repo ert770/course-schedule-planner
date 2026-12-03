@@ -4,6 +4,7 @@
 
 ## 2026-12-03
 
+- [首頁方案改回下拉選單、刪除首頁課程主題區塊](./2026-12-03-plan-dropdown-remove-dashboard-topics.md)
 - [課程主題直接調整、畢業頁拆核心與一般選修、隱私頁說明收合](./2026-12-03-topic-edit-elective-breakdown-privacy.md)
 
 ## 2026-11-29

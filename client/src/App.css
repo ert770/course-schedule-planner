@@ -324,21 +324,7 @@
   padding: 6px 14px;
   border-bottom: 1px solid var(--border-color);
 }
-.plan-switcher { display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-width: 0; flex: 1 1 auto; }
-/* 方案切換與方案說明常駐顯示（2026-11-28） */
-.schedule-plan-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
-.schedule-plan-tabs .schedule-plan-option {
-  width: auto; flex: 0 1 auto; border: 1px solid var(--border-color); background: var(--bg-primary);
-}
-.schedule-plan-tabs .schedule-plan-option[aria-current="true"] { border-color: var(--accent-blue); }
-.schedule-plan-explanation {
-  padding: 8px 10px; border-radius: var(--radius-sm); background: var(--bg-secondary, var(--bg-card-hover));
-  color: var(--text-primary); font-size: .82rem; line-height: 1.6;
-}
-.schedule-plan-explanation h3 { display: flex; align-items: center; gap: 5px; margin: 0; font-size: .85rem; }
-.schedule-plan-explanation p, .schedule-plan-explanation details { margin: 4px 0 0; }
-.schedule-plan-explanation ul { margin: 4px 0 0; padding-inline-start: 18px; }
-.schedule-plan-explanation summary { cursor: pointer; color: var(--accent-blue); }
+.plan-switcher { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .schedule-plan-name { padding: 6px 8px; color: var(--text-primary); font-size: .9rem; font-weight: 700; }
 .schedule-plan-button {
   display: inline-flex;
@@ -1538,8 +1524,6 @@
   box-shadow: var(--shadow-lg);
 }
 .schedule-planning-toast svg { color: var(--accent-blue); flex: none; }
-.sidebar-topics { margin-top: 16px; }
-.sidebar-topics .action-btn { margin-top: 8px; }
 .history-feedback-row .restore-avoidance-button { flex: 0 0 7rem; min-height: 36px; white-space: nowrap; }
 [data-theme="dark"] .history-sync-toast { border-color: #398065; background: #153d2b; color: #e1f9ea; }
 [data-theme="dark"] .history-sync-toast svg { color: #78e0a9; }

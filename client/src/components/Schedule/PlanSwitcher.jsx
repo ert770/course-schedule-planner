@@ -1,4 +1,4 @@
-import { Info, Sparkles } from 'lucide-react';
+import { ChevronDown, Info, Sparkles } from 'lucide-react';
 
 // 其他取向沒產生時的原因文案，與後端 skills/scheduler.js 的 COLLAPSE_REASON_TEXT／COLLAPSE_DETAIL_TEXT 對齊；
 // 前後端不共用程式碼，改一邊時兩邊都要改。
@@ -42,7 +42,6 @@ function collapseReason(item) {
   return DETAIL_TEXT[item.detail] || REASON_TEXT[item.reason] || REASON_TEXT['same-course-combination'];
 }
 
-// 方案切換與方案說明一律直接顯示在課表上方（2026-11-28 使用者要求做成常駐介面，不再收在浮窗裡）。
 export default function PlanSwitcher({ plans = [], selectedPlanId, recommendedPlanId, planDiversity, onSelectPlan }) {
   if (plans.length === 0) return null;
 
@@ -54,37 +53,52 @@ export default function PlanSwitcher({ plans = [], selectedPlanId, recommendedPl
   return (
     <div className="plan-switcher" id="plan-switcher">
       {multiplePlans ? (
-        <div className="schedule-plan-tabs" role="group" aria-label="可切換的課表方案">
-          {plans.map(plan => (
-            <button key={plan.id} type="button" className="schedule-plan-option"
-              aria-current={plan.id === selected.id ? 'true' : undefined}
-              aria-label={plan.id === selected.id ? `目前方案：${plan.title}` : `切換到${plan.title}`}
-              onClick={() => onSelectPlan?.(plan.id)}>
-              <span>
-                {plan.planId === recommendedPlanId && <Sparkles size={15} aria-label="系統主推" />}
-                {plan.title}
-              </span>
-              <small>{plan.schedule?.length ?? plan.courseCount ?? 0} 門・{plan.totalCredits} 學分</small>
-            </button>
-          ))}
-        </div>
+        <>
+          <button type="button" className="schedule-plan-button schedule-plan-picker"
+            popoverTarget="schedule-plan-options" aria-label={`切換方案，目前為${selected.title}`}>
+            <span>{selected.title}</span>
+            <ChevronDown size={16} aria-hidden="true" />
+          </button>
+          <div id="schedule-plan-options" className="schedule-plan-popover schedule-plan-options" popover="auto"
+            role="group" aria-label="可切換的課表方案">
+            {plans.map(plan => (
+              <button key={plan.id} type="button" className="schedule-plan-option"
+                aria-current={plan.id === selected.id ? 'true' : undefined}
+                popoverTarget="schedule-plan-options" popoverTargetAction="hide"
+                onClick={() => onSelectPlan?.(plan.id)}>
+                <span>
+                  {plan.planId === recommendedPlanId && <Sparkles size={15} aria-label="系統主推" />}
+                  {plan.title}
+                </span>
+                <small>{plan.schedule?.length ?? plan.courseCount ?? 0} 門・{plan.totalCredits} 學分</small>
+              </button>
+            ))}
+          </div>
+        </>
       ) : <span className="schedule-plan-name">{selected.title}</span>}
 
-      <section id="plan-explanation" className="schedule-plan-explanation" aria-labelledby="plan-explanation-title">
-        <h3 id="plan-explanation-title"><Info size={15} aria-hidden="true" /> 方案說明</h3>
+      <button type="button" className="schedule-plan-button" popoverTarget="plan-explanation">
+        <Info size={16} aria-hidden="true" />
+        方案說明
+      </button>
+      <section id="plan-explanation" className="schedule-plan-popover" popover="auto" aria-labelledby="plan-explanation-title">
+        <h3 id="plan-explanation-title">方案說明</h3>
         <p>
           {selected.description || '依照你的偏好與畢業需求排出的課表。'}
           {multiplePlans && selected.planId === recommendedPlanId ? '（系統主推）' : ''}
         </p>
         {collapsed.length > 0 && (
-          <details>
-            <summary>{multiplePlans
-              ? `另有 ${collapsed.length} 種取向沒有排出內容不同的課表，為什麼？`
-              : `系統嘗試了 ${requested} 種取向，這次只產生 1 個方案，為什麼？`}</summary>
-            <ul>
-              {collapsed.map(item => <li key={item.variantId}>{item.title}：{collapseReason(item)}</li>)}
-            </ul>
-          </details>
+          <>
+            <p>{multiplePlans
+              ? `另有 ${collapsed.length} 種取向沒有排出內容不同的課表。`
+              : `系統嘗試了 ${requested} 種取向，這次只產生 1 個方案。`}</p>
+            <details>
+              <summary>為什麼？</summary>
+              <ul>
+                {collapsed.map(item => <li key={item.variantId}>{item.title}：{collapseReason(item)}</li>)}
+              </ul>
+            </details>
+          </>
         )}
       </section>
     </div>
