@@ -1,4 +1,3 @@
-import { toPng } from 'html-to-image';
 import { formatCourseTime } from './courseTime';
 
 export function exportToText(schedule) {
@@ -67,6 +66,7 @@ export async function exportToImage(elementId = 'schedule-grid-container') {
   if (!node) return;
   
   try {
+    const { toPng } = await import('html-to-image');
     const dataUrl = await toPng(node, { quality: 0.95, backgroundColor: '#ffffff' });
     const link = document.createElement('a');
     link.download = '我的課表.png';
