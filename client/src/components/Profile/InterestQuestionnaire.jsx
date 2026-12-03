@@ -29,7 +29,9 @@ import {
 const GROUP_LABELS = { department: '本系', generalEducation: '通識', outside: '系外' };
 // 選項代號 A～Z；超過 26 個時改用數字。
 const optionLetter = index => (index < 26 ? String.fromCharCode(65 + index) : String(index + 1));
-export default function InterestQuestionnaire({ scope, savedSelections = [], savedSummary, confirmLabel, onConfirm }) {
+// directEdit：已完成首次設定後（設定頁、首頁「編輯課程主題」），有保存的主題就直接列出來勾選調整，
+// 不再從問答開始（2026-12-03 使用者決定）；要加新的方向或主題時才進問答。
+export default function InterestQuestionnaire({ scope, savedSelections = [], savedSummary, confirmLabel, onConfirm, directEdit = false }) {
   const scopeReady = Boolean(scope.department && scope.gradeLevel > 0 && scope.className);
   // phase：intro → group／detail（交錯）→ confirm。step 是目前畫面：{ type: 'group', index } 或
   // { type: 'detail', group, index }（index 是這組第幾個方向的小沙漏題目）。
@@ -75,6 +77,21 @@ export default function InterestQuestionnaire({ scope, savedSelections = [], sav
   const savedLabels = summary?.scopeReady ? summary : savedSummary;
   const savedDirections = useMemo(() => savedDirectionsFrom(savedSelections, savedLabels), [savedSelections, savedLabels]);
   const savedTopicNames = useMemo(() => new Map((savedLabels?.topics ?? []).map(topic => [topic.tagId, topic.name])), [savedLabels]);
+
+  // 直接調整：以已保存的方向與主題建立可勾選的清單。
+  const [directDraft, setDirectDraft] = useState(null);
+  const [directRemoved, setDirectRemoved] = useState(new Set());
+  useEffect(() => {
+    setDirectDraft(null);
+    setDirectRemoved(new Set());
+  }, [savedKey]);
+  const directBase = useMemo(() => (directEdit && savedDirections.length > 0
+    ? buildConfirmDraft({ directions: savedDirections, savedSelections, savedTopicNames })
+    : null
+    // savedKey 已涵蓋 savedSelections 的內容。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ), [directEdit, savedDirections, savedKey, savedTopicNames]);
+  const directView = directDraft ?? directBase;
 
   const request = payload => profileAPI.getInterestQuestion({ ...scope, ...payload });
   const detailDirections = (directions) => directions.map(direction => ({
@@ -337,6 +354,60 @@ export default function InterestQuestionnaire({ scope, savedSelections = [], sav
   }
 
   // ── 開場與目前的主題 ──
+  if (phase === 'intro' && directView) {
+    const topics = visibleTopics(directView, directRemoved);
+    const changed = directDraft !== null || directRemoved.size > 0;
+    const toggleDirectRemoved = key => setDirectRemoved(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+    return (
+      <div className="interest-quiz" id="interest-questionnaire" data-phase="direct-edit">
+        <div className="interest-quiz-confirm" id="interest-direct-edit">
+          <p className="interest-quiz-confirm-label">目前的方向</p>
+          <ul className="interest-quiz-confirm-list">
+            {directView.directions.map(direction => {
+              const key = directionKey(direction.group, direction.categoryId);
+              const removed = directRemoved.has(key);
+              return (
+                <li key={key} className={removed ? 'removed' : ''} data-direction={key}>
+                  <span>{GROUP_LABELS[direction.group]}・{direction.title}</span>
+                  {direction.available === false && <span className="interest-quiz-note">（目前不在候選課程中）</span>}
+                  <button type="button" onClick={() => toggleDirectRemoved(key)}>{removed ? '撤回' : '移除'}</button>
+                </li>
+              );
+            })}
+          </ul>
+          <p className="interest-quiz-confirm-label">目前的具體主題（取消勾選即不再用於推薦）</p>
+          {topics.length === 0 ? (
+            <p className="interest-quiz-note">尚未確認具體主題。</p>
+          ) : (
+            <div className="interest-quiz-confirm-topics">
+              {topics.map(topic => (
+                <label key={topic.tagId} className="interest-topic-confirm-row" data-topic={topic.tagId}>
+                  <input type="checkbox" checked={topic.checked}
+                    onChange={() => setDirectDraft(setTopicChecked(directView, topic.tagId, !topic.checked))} />
+                  <span className="interest-followup-option-name">{topic.name}</span>
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+        <div className="interest-quiz-actions">
+          <button type="button" className="course-card-action" id="interest-quiz-start" onClick={start} disabled={!scopeReady}>
+            新增其他方向或主題
+          </button>
+          <button type="button" className="course-card-action primary" id="interest-direct-save" disabled={!changed}
+            onClick={() => onConfirm(finalizeSelections(directView, directRemoved))}>
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (phase === 'intro') {
     const topics = (savedSummary?.topics ?? []).filter(topic => !topic.duplicate);
     return (

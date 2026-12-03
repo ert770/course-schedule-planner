@@ -15,7 +15,9 @@ import {
 
 // 「排課條件」一步已拿掉（2026-11-28 使用者決定）：學分與排課偏好在首頁設定，
 // 解除避開課程搬到首頁課表上方的避開清單。
-const sections = ['基本資料', '課程興趣'];
+// 完成首次設定後多一個「課程探索」區塊（2026-12-03 使用者決定，原本在頁尾）。
+const setupSections = ['基本資料', '課程興趣'];
+const editSections = [...setupSections, '課程探索'];
 
 export default function SetupPage() {
   const navigate = useNavigate();
@@ -44,6 +46,7 @@ export default function SetupPage() {
   const userIdentity = getUserIdentity(user);
   const editing = isSetupDone() && !navigationState?.finishOnboarding;
   const exploration = getInterestExplorationState(userIdentity);
+  const sections = editing ? editSections : setupSections;
   
   // 保留狀態以供 API 使用，但前端隱藏不顯示
   const [department, setDepartment] = useState('資訊工程學系');
@@ -315,6 +318,7 @@ export default function SetupPage() {
                       savedSummary={topicSummary}
                       confirmLabel={editing ? '確認並儲存' : '確認並保存'}
                       onConfirm={confirmTopics}
+                      directEdit={editing}
                     />
                   </div>
 
@@ -329,6 +333,29 @@ export default function SetupPage() {
                   </button>
                 </div>
 
+              </div>
+            )}
+
+            {setupStep === 2 && editing && (
+              <div className="setup-topic-section">
+                <div className="setup-section-box" id="setup-exploration-section">
+                  <h3 className="setup-section-title">課程探索</h3>
+                  <p className="history-feedback-hint">從兩門課中挑出比較想接觸的，系統會用選擇結果調整課程主題的興趣。最多 3 題，可以略過。</p>
+                  <div className="setup-journey-explore" aria-label="課程興趣探索">
+                    {exploration.status === 'in_progress' && (
+                      <button type="button" className="course-card-action primary" onClick={() => reopenInterestExploration()}>
+                        繼續探索課程
+                      </button>
+                    )}
+                    <button type="button" className="course-card-action" id="setup-reopen-exploration"
+                      onClick={() => {
+                        if (exploration.status === 'in_progress' && !window.confirm('要清除目前卡片進度，從第一張重新開始嗎？')) return;
+                        reopenInterestExploration({ restart: true });
+                      }}>
+                      {exploration.status === 'not_started' ? '開始探索課程' : '重新開始探索'}
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -353,22 +380,6 @@ export default function SetupPage() {
               )}
             </div>
 
-            {profileLoaded && editing && (
-              <div className="setup-journey-explore" aria-label="課程興趣探索">
-                {exploration.status === 'in_progress' && (
-                  <button type="button" className="course-card-action" onClick={() => reopenInterestExploration()}>
-                    繼續探索課程
-                  </button>
-                )}
-                <button type="button" className="course-card-action" id="setup-reopen-exploration"
-                  onClick={() => {
-                    if (exploration.status === 'in_progress' && !window.confirm('要清除目前卡片進度，從第一張重新開始嗎？')) return;
-                    reopenInterestExploration({ restart: true });
-                  }}>
-                  {exploration.status === 'not_started' ? '開始探索課程' : '重新開始探索'}
-                </button>
-              </div>
-            )}
           </footer>
         )}
       </div>

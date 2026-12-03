@@ -1,10 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../contexts/useAuth';
-import { useSchedule } from '../contexts/useSchedule';
 import { formatCourseTime } from '../utils/courseTime';
-import { coursesAPI, graduationAPI } from '../services/api';
+import { formatCourseGradeLevel } from '../utils/courseGradeLevel';
+import { graduationAPI } from '../services/api';
 import { getUserIdentity } from '../utils/userIdentity';
-import { AlertTriangle, Lightbulb, ChevronDown, ChevronUp } from 'lucide-react';
+import { AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
 
 import TopNav from '../components/Layout/TopNav';
 import CourseActions, { CourseActionsProvider } from '../components/CourseCard/CourseActions';
@@ -22,7 +22,6 @@ const CREDIT_CATEGORY_LABELS = {
 export default function GraduationPage() {
   const { user } = useAuth();
   const userIdentity = getUserIdentity(user);
-  const { watchlist } = useSchedule();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -30,18 +29,6 @@ export default function GraduationPage() {
   // 記錄每個學分卡片的展開狀態（控制向下展開）
   const [expandedCategories, setExpandedCategories] = useState({});
 
-  const [watchlistCourses, setWatchlistCourses] = useState([]);
-  const [watchlistUnavailable, setWatchlistUnavailable] = useState(0);
-
-  useEffect(() => {
-    let cancelled = false;
-    Promise.allSettled(watchlist.map(id => coursesAPI.getDetail(id))).then(results => {
-      if (cancelled) return;
-      setWatchlistCourses(results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []));
-      setWatchlistUnavailable(results.filter(result => result.status === 'rejected').length);
-    });
-    return () => { cancelled = true; };
-  }, [watchlist]);
 
   // 控制課程詳細資訊 Modal 的狀態
   const [selectedCourse, setSelectedCourse] = useState(null);
@@ -181,6 +168,23 @@ export default function GraduationPage() {
                 </div>
               )}
 
+              {/* 本系選修：核心／一般（只有資工系有分類），格式同通識細節拆解 */}
+              {category === 'elective' && data?.electiveBreakdown && (
+                <div className="grad-elective-breakdown" id="grad-elective-breakdown"
+                  style={{ background: 'var(--bg-card-hover)', padding: '10px', borderRadius: '8px', fontSize: '0.82rem', display: 'flex', flexDirection: 'column', gap: '6px', border: '1px solid var(--border-color)' }}>
+                  <div style={{ fontWeight: '700', color: 'var(--text-primary)' }}>本系選修拆解：</div>
+                  {[['核心選修', data.electiveBreakdown.core], ['一般選修', data.electiveBreakdown.general]].map(([label, part]) => (
+                    <div key={label} style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
+                      <span>{label}</span>
+                      <span style={{ fontWeight: '600', color: part.gap === 0 ? '#10b981' : '#ef4444' }}>
+                        {Math.min(part.earned, part.required)}/{part.required}
+                      </span>
+                    </div>
+                  ))}
+                  <div style={{ color: '#94a3b8', fontSize: '0.75rem' }}>核心選修超過 {data.electiveBreakdown.core.required} 學分的部分計入一般選修</div>
+                </div>
+              )}
+
               {/* 已修課程清單 */}
               {earnedCourses.length > 0 && (
                 <ul className="grad-attribution-list" style={{ margin: 0, paddingLeft: '16px', fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: '4px', maxHeight: '160px', overflowY: 'auto' }}>
@@ -265,11 +269,10 @@ export default function GraduationPage() {
 
               {/* Gap cards grid - 左右雙欄獨立排列 */}
               <div className="grad-gaps-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', alignItems: 'flex-start' }}>
-                {/* 左欄：本系必修、外系選修、自由選修 */}
+                {/* 左欄：本系必修、外系選修 */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                   {renderGapCard('required')}
                   {renderGapCard('external')}
-                  {renderGapCard('unspecified')}
                 </div>
                 {/* 右欄：本系選修、通識 */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -280,42 +283,6 @@ export default function GraduationPage() {
             </>
           )}
 
-          {/* Watchlist - 候選課程口袋名單 */}
-          <div className="grad-watchlist" style={{ background: 'var(--bg-card, #ffffff)', padding: '24px', borderRadius: '16px', border: '1px solid var(--border-color, #e2e8f0)', boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.02)' }}>
-            <h3 className="grad-watchlist-title" style={{ fontSize: '1.05rem', fontWeight: '700', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '8px', margin: '0 0 4px 0' }}>
-              我的關注課程
-            </h3>
-            <p className="grad-watchlist-desc" style={{ fontSize: '0.88rem', color: 'var(--text-secondary, #64748b)', margin: '0 0 16px 0' }}>
-              可查看詳情、取消關注或加入課表
-            </p>
-            
-            <div 
-              className="grad-watchlist-grid" 
-              style={{ 
-                maxHeight: '260px', 
-                overflowY: 'auto', 
-                paddingRight: '6px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '10px'
-              }}
-            >
-              {watchlist.length === 0 && <p>目前沒有關注課程。</p>}
-              {watchlistUnavailable > 0 && watchlist.length > 0 && <p role="status">有 {watchlistUnavailable} 門關注課程暫時無法載入。</p>}
-              {watchlistCourses.filter(course => watchlist.includes(String(course.id ?? course.sectionId))).map(course => (
-                <div key={course.id ?? course.sectionId} className="grad-watchlist-item">
-                  <div className="grad-watchlist-name">{course.name}</div>
-                  <div className="grad-watchlist-meta">{course.category} / {course.credits} 學分 ({course.code}) - {formatCourseTime(course)}</div>
-                  <div className="grad-course-controls">
-                    <button type="button" className="course-card-action grad-course-detail" onClick={() => setSelectedCourse(course)}>
-                      詳情
-                    </button>
-                    <CourseActions course={course} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
         </div>
 
         {/* Right Column: AI recommendations */}
@@ -331,37 +298,43 @@ export default function GraduationPage() {
                   目前沒有 AI 補救建議
                 </div>
               ) : (
-                (data?.recommendations || []).map((rec, i) => {
-                  const course = rec.course;
-                  const sectionId = Number(course?.id ?? course?.sectionId);
-                  const hasSection = Number.isSafeInteger(sectionId) && sectionId > 0;
-
-                  return (
-                    <div key={i} className={`grad-rec-item ${rec.type}`} style={{ background: rec.type === 'warning' ? '#fef2f2' : '#f0fdf4', border: `1px solid ${rec.type === 'warning' ? '#fecaca' : '#bbf7d0'}`, padding: '16px', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                      <div className="grad-rec-header" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: '600', fontSize: '0.88rem', color: rec.type === 'warning' ? '#991b1b' : '#166534' }}>
-                        {rec.type === 'warning' ? (
-                          <AlertTriangle size={16} className="grad-warning-icon" style={{ flexShrink: 0 }} />
-                        ) : (
-                          <Lightbulb size={16} className="grad-warning-icon" style={{ flexShrink: 0 }} />
-                        )}
-                        <span className="grad-rec-type">
-                          {rec.type === 'warning'
-                            ? '⚠️ 必修警告：'
-                            : `💡 ${rec.gapLabel || '課程'}推薦：`}
-                        </span>
-                      </div>
-                      <p className="grad-rec-message" style={{ margin: 0, fontSize: '0.88rem', color: '#334155', lineHeight: '1.5' }}>{rec.message}</p>
-                      {hasSection && (
-                        <div className="grad-course-controls">
-                          <button type="button" className="course-card-action grad-course-detail" onClick={() => setSelectedCourse(course)}>
-                            查看詳情
-                          </button>
-                          <CourseActions course={course} />
+                <div className="results-grid grad-rec-grid">
+                  {(data?.recommendations || []).map((rec, i) => {
+                    const course = rec.course;
+                    const sectionId = Number(course?.id ?? course?.sectionId);
+                    if (rec.type === 'warning' || !(Number.isSafeInteger(sectionId) && sectionId > 0)) {
+                      return (
+                        <div key={i} className={`grad-rec-item ${rec.type}`} style={{ background: '#fef2f2', border: '1px solid #fecaca', padding: '12px 14px', borderRadius: '12px', display: 'flex', gap: '8px', fontSize: '0.88rem', color: '#991b1b' }}>
+                          <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: '2px' }} />
+                          <span>{rec.message}</span>
                         </div>
-                      )}
-                    </div>
-                  );
-                })
+                      );
+                    }
+                    // 樣式同「尋找課程」的課程卡（2026-12-03 使用者要求）。
+                    return (
+                      <div key={i} className="course-card grad-rec-card" onClick={() => setSelectedCourse(course)}
+                        title={rec.message}>
+                        <div className="course-card-header">
+                          <h4>{course.name}</h4><span className="course-code">{course.code ?? course.catalogCourseCode}</span>
+                        </div>
+                        <div className="course-card-body">
+                          <p>👨‍🏫 {course.instructor} | 🏢 {course.department}</p>
+                          <p>⏰ {formatCourseTime(course)}</p>
+                          {course.location && <p>📍 {course.location}</p>}
+                        </div>
+                        <div className="course-card-footer">
+                          <span className="tag grad-rec-fills">可補{rec.gapLabel}</span>
+                          <span className="tag">{course.category}</span>
+                          <span className="tag">{course.credits} 學分</span>
+                          <span className="tag">{formatCourseGradeLevel(course.gradeLevel)}</span>
+                          {course.category === '通識' && <span className="tag">{course.generalEducationDomain || '不分領域'}</span>}
+                          {rec.needsEligibilityConfirmation && <span className="tag">資格待確認</span>}
+                        </div>
+                        <CourseActions course={course} />
+                      </div>
+                    );
+                  })}
+                </div>
               )}
             </div>
           </div>

@@ -17,7 +17,6 @@ import ChatMessageContent from '../components/Chat/ChatMessageContent';
 import ScheduleNotice from '../components/Schedule/ScheduleNotice';
 import PlanSwitcher from '../components/Schedule/PlanSwitcher';
 import HistoryFeedbackModal from '../components/Profile/HistoryFeedbackModal';
-import InterestQuestionnaire from '../components/Profile/InterestQuestionnaire';
 import { makeNotice, buildScheduleNotice, buildScheduleNoticeForPlan } from '../utils/scheduleNotice';
 import { applyAgentScheduleAction } from '../utils/applyAgentScheduleAction';
 import { describeAcceptOutcome, wasRecorded } from '../services/interactionLog';
@@ -67,37 +66,6 @@ function HistorySyncToast() {
       </section>
     </div>
   );
-}
-
-function topicOptionsFromProfile(profile) {
-  const options = new Map();
-  const selections = profile.interestSelections ?? [];
-  for (const topic of profile.interestSummary?.topics ?? []) {
-    if (options.has(topic.tagId)) continue;
-    options.set(topic.tagId, {
-      name: topic.name,
-      tagId: topic.tagId,
-      selections: selections.filter(selection => selection.tagIds.includes(topic.tagId)),
-    });
-  }
-  return options;
-}
-
-function updateTopicSelection(selections, option, checked) {
-  if (!checked) {
-    return selections.flatMap(selection => {
-      const tagIds = selection.tagIds.filter(id => id !== option.tagId);
-      return tagIds.length === 0 && selection.tagIds.length > 0 ? [] : [{ ...selection, tagIds }];
-    });
-  }
-
-  const next = [...selections];
-  for (const source of option.selections) {
-    const index = next.findIndex(item => item.group === source.group && item.categoryId === source.categoryId);
-    if (index === -1) next.push({ ...source, tagIds: [option.tagId] });
-    else next[index] = { ...next[index], tagIds: [...new Set([...next[index].tagIds, option.tagId])] };
-  }
-  return next;
 }
 
 function readPendingPreferences(identity) {
@@ -195,8 +163,6 @@ function Dashboard({ user, userIdentity }) {
   // 全部是 undefined，側邊面板因此永遠不打勾。改讀同一份資料就沒有「同步」問題。
   const [selectedTags, setSelectedTags] = useState(new Set());
   const [savedProfile, setSavedProfile] = useState(null);
-  const [topicOptions, setTopicOptions] = useState(new Map());
-  const [editingTopics, setEditingTopics] = useState(false);
   const [prefsReadyFor, setPrefsReadyFor] = useState(null);
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [preferencesPending, setPreferencesPending] = useState(() => readPendingPreferences(userIdentity));
@@ -436,7 +402,6 @@ function Dashboard({ user, userIdentity }) {
     const tags = new Set(profile.selectedTags ?? []);
     selectedTagsRef.current = tags;
     setSelectedTags(tags);
-    setTopicOptions(previous => new Map([...previous, ...topicOptionsFromProfile(profile)]));
     setPrefsReadyFor(userIdentity);
   }, [userIdentity]);
 
@@ -510,12 +475,6 @@ function Dashboard({ user, userIdentity }) {
     if (next.has(tag)) next.delete(tag);
     else next.add(tag);
     void persistDashboardPreferences({ selectedTags: [...next] });
-  };
-
-  const enabledTopicIds = new Set((savedProfile?.interestSelections ?? []).flatMap(selection => selection.tagIds));
-  const handleTopicToggle = (option, checked) => {
-    const selections = savedProfile?.interestSelections ?? [];
-    void persistDashboardPreferences({ interestSelections: updateTopicSelection(selections, option, checked) });
   };
 
   const waitForLatestPreferences = async () => {
@@ -800,22 +759,6 @@ function Dashboard({ user, userIdentity }) {
                 </label>
               ))}
             </div>
-            <div className="sidebar-topics">
-              <h3 className="sidebar-section-title">課程主題</h3>
-              <div className="sidebar-prefs">
-                {[...topicOptions.values()].map(option => (
-                  <label key={option.tagId} className="sidebar-pref-item">
-                    <input type="checkbox" checked={enabledTopicIds.has(option.tagId)}
-                      disabled={preferenceControlsDisabled || savingPrefs} onChange={event => handleTopicToggle(option, event.target.checked)} />
-                    {option.name}
-                  </label>
-                ))}
-              </div>
-              <button type="button" className="action-btn secondary" disabled={preferenceControlsDisabled || savingPrefs}
-                onClick={() => setEditingTopics(true)}>
-                編輯課程主題
-              </button>
-            </div>
           </div>
         </aside>
 
@@ -1048,26 +991,6 @@ function Dashboard({ user, userIdentity }) {
       )}
 
       {/* Modal is same as before */}
-      {editingTopics && savedProfile && (
-        <div className="modal-overlay" onClick={() => setEditingTopics(false)}>
-          <section className="modal-content" role="dialog" aria-modal="true" aria-labelledby="dashboard-topic-title"
-            onClick={event => event.stopPropagation()}>
-            <button type="button" className="modal-close" aria-label="關閉課程主題"
-              onClick={() => setEditingTopics(false)}>✕</button>
-            <h2 id="dashboard-topic-title">課程主題</h2>
-            <InterestQuestionnaire
-              scope={{ department: savedProfile.department, gradeLevel: savedProfile.gradeLevel, className: savedProfile.className }}
-              savedSelections={savedProfile.interestSelections}
-              savedSummary={savedProfile.interestSummary}
-              confirmLabel="確認課程主題"
-              onConfirm={async selections => {
-                if (await persistDashboardPreferences({ interestSelections: selections })) setEditingTopics(false);
-              }}
-            />
-          </section>
-        </div>
-      )}
-
       {alternativesFor && (
         <AlternativesDialog course={alternativesFor} schedule={schedule} onSwap={applyCourseSwap}
           onClose={() => setAlternativesFor(null)} />
