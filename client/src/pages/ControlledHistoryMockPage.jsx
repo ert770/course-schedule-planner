@@ -5,6 +5,7 @@ import { buildHistoryPreview } from '../utils/controlledBrowserPreview';
 import { planHistoryByName } from '../utils/historyNameDedup';
 import { useAuth } from '../contexts/useAuth';
 import PreferenceJourneySteps from '../components/Layout/PreferenceJourneySteps';
+import './CourseHistoryPages.css';
 
 const rowReviewReasons = {
   course_identity_missing: '缺少課程編碼及修讀班級名稱',

@@ -19,6 +19,7 @@ import { formatCourseTime } from '../utils/courseTime';
 import '../App.css';
 
 import TopNav from '../components/Layout/TopNav';
+import './ExplorePage.css';
 const EMPTY_REASON_TEXT = {
   'no-course-history': '目前沒有你的修課紀錄，無法從已修課程出發探索。',
   'no-available-favorite': '你修過的課目前都沒有可比較的課程資料，暫時無法當作探索起點。',

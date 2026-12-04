@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { Check, Heart, Plus, X } from 'lucide-react';
 import { useSchedule } from '../../contexts/useSchedule';
 import RemoveReasonDialog from '../Schedule/RemoveReasonDialog';
+// 搜尋、探索、畢業三頁的課卡共用樣式；三頁都會載入本元件（2026-12-04 自 App.css 移出）。
+import './CourseList.css';
 
 const WatchActionContext = createContext(null);
 const BUTTON_FEEDBACK_MS = 1400;

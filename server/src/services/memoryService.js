@@ -1,5 +1,5 @@
 import {
-  getAll, insert, upsertByField, clearCollection, getUserCourseHistory,
+  getAll, getUserPreferenceRow, insert, upsertByField, clearCollection, getUserCourseHistory,
 } from '../db/database.js';
 import { normalizeProfile } from '../data/profileSchema.js';
 import { isMysqlConfigured, queryRows, withTransaction } from '../db/mysql.js';
@@ -89,8 +89,8 @@ async function readCourseHistory(identity) {
 // （集合名稱維持不變，是這個 store 的邏輯名稱）。寫不進 MySQL 時
 // `upsertByField()` 會拋錯，不再有靜默落到本機檔案的後路。
 export async function getUserPreferences(identity) {
-  const prefs = (await getAll('user_preferences'))
-    .find(profile => String(profile.userId) === String(identity.canonicalId));
+  // 只查這一個人（2026-12-04），不再撈整張 User_Profiles。
+  const prefs = await getUserPreferenceRow(identity.canonicalId);
 
   const history = await readCourseHistory(identity);
 
@@ -252,6 +252,33 @@ export async function getSavedSchedules(identity) {
     .filter(schedule => String(schedule.userId) === resolved.canonicalId);
 }
 
+// 每次保存都會新增一筆（見 saveSchedule），首頁只需要最新那份。
+// 整包取回曾讓 demo 帳號的首頁一次下載 3.4 MB（2026-12-04 Lighthouse）。
+// 排序規則與前端 ScheduleContext 的 latestSavedSchedule 一致：時間新者優先，同時間取 id 大者。
+export async function getLatestSavedSchedule(identity) {
+  const resolved = scheduleIdentity(identity);
+  if (usesMysqlSavedSchedules()) {
+    if (!Number.isInteger(resolved.numericId) || resolved.numericId <= 0) {
+      throw new Error('缺少 Saved_Schedules.user_id 所需的 numeric identity');
+    }
+    const [row] = await queryRows(`
+      SELECT \`schedule_id\`, \`name\`, \`schedule_json\`, \`total_credits\`, \`created_at\`
+      FROM \`Saved_Schedules\`
+      WHERE \`user_id\` = ?
+      ORDER BY \`created_at\` DESC, \`schedule_id\` DESC
+      LIMIT 1
+    `, [resolved.numericId]);
+    return row ? mapSavedScheduleRow(row, resolved.canonicalId) : null;
+  }
+  const rows = (await getAll('saved_schedules'))
+    .filter(schedule => String(schedule.userId) === resolved.canonicalId);
+  return rows.sort((left, right) => {
+    const timeDiff = Date.parse(right?.createdAt || '') - Date.parse(left?.createdAt || '');
+    if (Number.isFinite(timeDiff) && timeDiff !== 0) return timeDiff;
+    return Number(right?.id || 0) - Number(left?.id || 0);
+  })[0] ?? null;
+}
+
 export async function saveSchedule(identity, name, scheduleData) {
   const resolved = scheduleIdentity(identity);
   const courses = Array.isArray(scheduleData) ? scheduleData : [];
@@ -319,6 +346,7 @@ export default {
   getUserPreferences,
   updateUserPreferences,
   getSavedSchedules,
+  getLatestSavedSchedule,
   saveSchedule,
   deleteUserServiceData,
 };

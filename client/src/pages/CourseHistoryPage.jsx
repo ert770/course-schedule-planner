@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { courseHistoryAPI } from '../services/api';
+import './CourseHistoryPages.css';
 
 export default function CourseHistoryPage() {
   const [records, setRecords] = useState(null);

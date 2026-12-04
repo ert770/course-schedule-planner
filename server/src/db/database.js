@@ -807,8 +807,22 @@ function mapUserProfileRow(row) {
   };
 }
 
+// 課程目錄由外部匯入流程寫入，學期內幾乎不變；但先前每次 `getAll('courses')` /
+// `getById('courses')` 都重查整張表（遠端 MySQL 實測 1.4～5 秒），一次排課會查好幾次，
+// 關注清單每門課也各查一次（2026-12-04 實測 8 門共 11 秒）。
+// 這裡快取**原始資料列** 10 分鐘，同時進來的查詢共用同一次請求；每次呼叫仍重新
+// `mapCourseRow` 產生新的物件——排課流程會直接改課程物件（共修、scopeReason 等），
+// 共用同一份物件會讓不同請求互相影響。
+const COURSES_CACHE_TTL_MS = Number(process.env.COURSES_CACHE_TTL_MS) || 10 * 60 * 1000;
+const getCachedMysqlCourseRows = createTtlCache(fetchMysqlCourseRowsUncached, COURSES_CACHE_TTL_MS);
+
 async function getMysqlCourses() {
-  const rows = await queryRows(`
+  const rows = await getCachedMysqlCourseRows();
+  return rows.map(mapCourseRow);
+}
+
+async function fetchMysqlCourseRowsUncached() {
+  return queryRows(`
     SELECT
       cs.\`section_id\`,
       c.\`course_id\`,
@@ -844,7 +858,6 @@ async function getMysqlCourses() {
       ON BINARY c.\`course_id\` = BINARY cs.\`course_id\`
     ORDER BY cs.\`year\` DESC, cs.\`semester\`, c.\`course_id\`, cs.\`section_id\`
   `);
-  return rows.map(mapCourseRow);
 }
 
 // 預設 60 秒。評價資料由外部爬蟲流程寫入，非本應用程式的寫入路徑，
@@ -958,7 +971,9 @@ async function getMysqlReviews() {
   return getCachedMysqlReviews();
 }
 
-async function getMysqlUserPreferences() {
+// `canonicalId` 有值時只查那一個人（2026-12-04）：原本每次讀 Profile 都撈整張
+// `User_Profiles` 再在程式裡篩，熱的時候也要 0.3 秒、冷的時候近 2 秒，而排課與首頁很多地方都會讀。
+async function getMysqlUserPreferences(canonicalId = null) {
   // `class_name` 只在欄位存在時才選取——直接寫進 SQL 會讓欄位尚未新增的環境
   // 整個查詢失敗，等於所有 profile 一起壞掉。
   const columns = [
@@ -992,11 +1007,19 @@ async function getMysqlUserPreferences() {
     columns.push('admission_year');
   }
 
+  const hasStudentId = columns.includes('student_id');
+  // 舊列可能還沒有 student_id，只能靠 users.json 對照 user_id，所以兩個條件都要查；
+  // 回傳後仍由呼叫端用 canonical ID 比對，結果與全表掃描再篩選相同。
+  const where = canonicalId === null ? ''
+    : hasStudentId ? 'WHERE `student_id` = ? OR `user_id` = ?' : 'WHERE `user_id` = ?';
+  const params = canonicalId === null ? []
+    : hasStudentId ? [String(canonicalId), String(toMysqlUserId(canonicalId))] : [String(toMysqlUserId(canonicalId))];
   const rows = await queryRows(`
     SELECT ${columns.map(column => `\`${column}\``).join(', ')}
     FROM \`User_Profiles\`
+    ${where}
     ORDER BY \`user_id\`
-  `);
+  `, params);
   // `User_Profiles` 是 profile 的**唯一**來源。先前這裡還會串接
   // `user_preferences.json` 裡沒有 MySQL 對應列的 profile、以及 `users.json`
   // 的 `className` 後備——同一份資料存兩個檔案、各自演化，實測就出現過 MySQL
@@ -1188,11 +1211,25 @@ async function readCollectionBySource(collection) {
   return readCollection(collection);
 }
 
+/** 只讀一個人的 Profile 列（MySQL 用 WHERE；JSON 後備照舊全讀再篩）。 */
+export async function getUserPreferenceRow(canonicalId) {
+  const matches = profile => String(profile.userId) === String(canonicalId);
+  assertMysqlAvailable('user_preferences');
+  if (!usesMysql('user_preferences')) return readCollection('user_preferences').find(matches) ?? null;
+  return (await getMysqlUserPreferences(canonicalId)).find(matches) ?? null;
+}
+
 export async function getAll(collection) {
   return readCollectionBySource(collection);
 }
 
 export async function getById(collection, id) {
+  // 課程只轉換找到的那一列，不必每次把整張課程表都 mapCourseRow 一遍。
+  if (collection === 'courses' && usesMysql(collection)) {
+    assertMysqlAvailable(collection);
+    const row = (await getCachedMysqlCourseRows()).find(item => sameId(normalizeId(item.section_id), id));
+    return row ? mapCourseRow(row) : null;
+  }
   const data = await readCollectionBySource(collection);
   return data.find(item => sameId(item.id, id)) || null;
 }

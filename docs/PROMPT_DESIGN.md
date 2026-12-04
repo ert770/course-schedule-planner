@@ -212,7 +212,7 @@ Agent 完全不需要、也不能夠自己提供評價分數。
 
 System prompt 的「目前使用者偏好」以「課程主題（課程主題問答勾選）」列出勾選的主題名稱，取代原本的「興趣關鍵字」。
 
-「Python」這類太常見的標籤（too_common）不在問答選項裡，也不能長期保存（2026-11-23 使用者決定）。使用者想排時，Agent 把它帶進這一次 `run_csp_scheduler` 的 `interests`；想長期保存時，Agent 說明問答沒有這類選項，請使用者每次排課時直接說。問答細項頁也有同一句說明（`#interest-quiz-common-topics`）。
+「Python」這類太常見的標籤（too_common）不在問答選項裡，也不能長期保存（2026-11-23 使用者決定）。使用者想排時，Agent 把它帶進這一次 `run_csp_scheduler` 的 `interests`；想長期保存時，Agent 說明問答沒有這類選項，請使用者每次排課時直接說。問答細項頁原本也有同一句說明，2026-12-04 依使用者要求移除，頁面上不再提示。
 
 `preferEasyCourses` 與 `preferChallengingCourses` 方向相反，**不得同時帶入 `true`**。
 使用者若話裡同時提到兩者（例如「我想要涼一點但也想挑戰自己」），Agent 應先向使用者
@@ -850,6 +850,10 @@ solver 狀態，以及課程、評價與 `recommendationReason` 欄位。這避�
 - **驗證**：參照必須依序是 `o1…oN`、數量與輸入相同；標題 ≤ 24 字、說明 ≤ 60 字，壓成單行、不可為空或含網址。任何一項不符
   整批退回固定文案（`invalid_gpt_output`）；題幹不可用時只有題幹退回固定題幹。stage=group 一律用該組的固定題幹，不採用模型的題幹。
 - **快取與關閉**：依輸入內容快取 24 小時、失敗不快取；`INTEREST_FOLLOWUP_MODE=fixed` 或沒有 `OPENAI_API_KEY` 不呼叫。
+- **預先產生一輪（2026-12-04）**：`server/scripts/buildInterestQuestionnaireCopy.js` 掃過所有班別的候選池，用同一份
+  `QUESTIONNAIRE_INSTRUCTIONS` 與輸出格式分批改寫方向與具體主題，結果存在 `server/src/data/interestQuestionnaireCopy.generated.json`。
+  作答時先查這份檔案，查不到的項目才即時呼叫語言模型；第一次打開不必再等 5～9 秒。方向的描述依據取跨班別最常出現的
+  主題。改了提示詞或輸出格式後要重跑腳本（`--force` 全部重做），否則執行時仍會用舊文案。
 - 修改 `QUESTIONNAIRE_INSTRUCTIONS`、輸入或輸出格式時，同步更新本節與 `server/test/interestQuestionnaireService.test.js`。
 
 ## 課程主題標籤分群（離線建檔，ADR-028）

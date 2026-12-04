@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, GraduationCap, Loader2, AlertCircle } from 'lucide-react';
 import { authAPI } from '../services/api';
 import { useAuth } from '../contexts/useAuth';
+import './AuthPages.css';
 
 export default function LoginPage() {
   const [studentId, setStudentId] = useState('');

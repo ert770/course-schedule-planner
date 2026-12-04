@@ -1,0 +1,41 @@
+/* 自 App.css 移出（2026-12-04）：只有 InterestQuestionnaire 用到，跟著它延後載入，首頁不必下載。 */
+/* 設定頁「想接觸的課程主題」：課程主題問答 v1（ADR-027，2026-11-22），取代三組選單與追問對話框。 */
+.interest-topic-confirm-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; padding: 5px 0; font-size: 0.85rem; cursor: pointer; }
+.interest-topic-confirm-row input { margin: 0; flex-shrink: 0; align-self: center; }
+.interest-followup-loading { display: flex; align-items: center; gap: 8px; margin: 8px 0; color: var(--text-secondary); font-size: 0.88rem; }
+.interest-followup-option-name { font-weight: 500; }
+.interest-quiz { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--border-color); border-radius: var(--radius-md, 10px); background: var(--bg-card); }
+.interest-quiz-lead { margin: 0; font-size: 0.88rem; color: var(--text-primary); line-height: 1.6; }
+.interest-quiz-current { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--bg-primary); font-size: 0.82rem; color: var(--text-secondary); }
+.interest-quiz-current p { margin: 2px 0; }
+.interest-quiz-current strong { color: var(--text-primary); font-weight: 600; }
+.interest-quiz-progress { font-size: 0.75rem; font-weight: 600; color: var(--accent-blue); }
+.interest-quiz-question { margin: 0; font-size: 1rem; color: var(--text-primary); }
+.interest-quiz-hint, .interest-quiz-note { margin: 0; font-size: 0.78rem; color: var(--text-muted); }
+.interest-quiz-error { margin: 0; font-size: 0.82rem; color: var(--accent-red, #b91c1c); }
+.interest-quiz-options { display: flex; flex-direction: column; gap: 8px; }
+.interest-quiz-option { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px 12px; text-align: left; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--bg-primary); color: var(--text-primary); cursor: pointer; }
+.interest-quiz-option:hover { border-color: var(--accent-blue); }
+.interest-quiz-option.selected { border-color: var(--accent-blue); background: color-mix(in srgb, var(--accent-blue) 10%, var(--bg-primary)); }
+.interest-quiz-letter { flex-shrink: 0; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; border: 1px solid var(--border-color); font-size: 0.78rem; font-weight: 600; }
+.interest-quiz-option.selected .interest-quiz-letter { background: var(--accent-blue); border-color: var(--accent-blue); color: #fff; }
+.interest-quiz-option-body { display: flex; flex-direction: column; gap: 2px; }
+.interest-quiz-option-title { font-size: 0.9rem; font-weight: 600; }
+.interest-quiz-option-desc { font-size: 0.8rem; color: var(--text-secondary); line-height: 1.5; }
+.interest-quiz-selected { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.8rem; color: var(--text-secondary); }
+.interest-quiz-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; border-radius: 999px; background: color-mix(in srgb, var(--accent-blue) 12%, transparent); color: var(--text-primary); }
+.interest-quiz-chip button { border: none; background: none; color: var(--text-secondary); cursor: pointer; font-size: 0.9rem; line-height: 1; padding: 0 4px; }
+.interest-quiz-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.interest-quiz-confirm { display: flex; flex-direction: column; gap: 6px; }
+.interest-quiz-confirm-label { margin: 4px 0 0; font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); }
+.interest-quiz-confirm-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.interest-quiz-confirm-list li { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; }
+.interest-quiz-confirm-list li.removed span { text-decoration: line-through; color: var(--text-muted); }
+.interest-quiz-confirm-list button { margin-left: auto; padding: 0; border: none; background: none; color: var(--accent-blue); cursor: pointer; font-size: 0.78rem; }
+.interest-quiz-reminder { margin: 4px 0 0; padding: 8px 10px; border-radius: var(--radius-sm); background: color-mix(in srgb, var(--accent-blue) 8%, transparent); font-size: 0.8rem; color: var(--text-primary); }
+.interest-quiz-reminder button { margin-left: 8px; padding: 0; border: none; background: none; color: var(--accent-blue); cursor: pointer; font-size: 0.8rem; }
+
+/* 課程主題問答：全部方向放在可捲動清單，右側顯示捲軸（2026-11-28） */
+.interest-quiz-options.interest-quiz-options-scroll {
+  max-height: 360px; overflow-y: scroll; padding-right: 8px; scrollbar-gutter: stable;
+}

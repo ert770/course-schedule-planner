@@ -5,6 +5,7 @@ import PreferenceJourneySteps, { PreferenceBackButton } from '../components/Layo
 import { useAuth } from '../contexts/useAuth';
 import { privacyAPI } from '../services/api';
 import { consentChoicesFromStatus, consentChoicesToPayload } from '../services/privacyConsentAdapter';
+import './OnboardingPage.css';
 
 const optionalUses = [
   {

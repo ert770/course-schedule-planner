@@ -119,6 +119,9 @@ function Dashboard({ user, userIdentity }) {
     scheduleSaveError,
     applyGeneratedSchedule,
     beginScheduleGeneration,
+    trackScheduleGeneration,
+    isScheduleGenerating,
+    scheduleGenerating,
     clearGeneratedSchedule,
     addCourse,
     removeCourse,
@@ -150,7 +153,9 @@ function Dashboard({ user, userIdentity }) {
   } = useSchedule();
   const [scheduleNotice, setScheduleNotice] = useState(null);
   const [switchingPlan, setSwitchingPlan] = useState(false);
-  const [isScheduling, setIsScheduling] = useState(false);
+  const [localScheduling, setIsScheduling] = useState(false);
+  // 排課中切頁再回來，本頁的 state 已重置，改看 context 裡進行中的請求。
+  const isScheduling = localScheduling || scheduleGenerating;
   const [planningToast, setPlanningToast] = useState('');
   const planningToastTimer = useRef(null);
   useEffect(() => () => clearTimeout(planningToastTimer.current), []);
@@ -175,6 +180,7 @@ function Dashboard({ user, userIdentity }) {
   const preferenceReadVersion = useRef(0);
   const prefsReady = userIdentity !== null && prefsReadyFor === userIdentity;
   const [tagGroups, setTagGroups] = useState([]);
+  const [tagsLoading, setTagsLoading] = useState(true);
   const [prefsError, setPrefsError] = useState('');
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
@@ -182,6 +188,10 @@ function Dashboard({ user, userIdentity }) {
   const chatSendingRef = useRef(false);
   const [chatHistory, setChatHistory] = useState([]);
   const [restoredChat, setRestoredChat] = useState(null);
+  // 對話紀錄或偏好選項載入失敗時，按「重試」遞增這兩個值重新載入（2026-12-04：連續操作時偶爾載不出來，原本失敗就一直空著）。
+  const [chatReloadKey, setChatReloadKey] = useState(0);
+  const [tagsReloadKey, setTagsReloadKey] = useState(0);
+  const [tagsError, setTagsError] = useState(false);
   const chatHistoryLoading = userIdentity !== null && restoredChat === null;
   const [detailCourse, setDetailCourse] = useState(null);
   // roadmap #2：排課只是推薦，使用者是否覺得符合需求才是最終選擇。
@@ -209,6 +219,7 @@ function Dashboard({ user, userIdentity }) {
   useEffect(() => {
     if (userIdentity === null) return;
     let active = true;
+    setRestoredChat(null);
     chatAPI.getHistory().then(({ messages }) => {
       if (active) {
         setRestoredChat({
@@ -222,7 +233,7 @@ function Dashboard({ user, userIdentity }) {
       if (active) setRestoredChat({ messages: [], failed: true });
     });
     return () => { active = false; };
-  }, [userIdentity]);
+  }, [userIdentity, chatReloadKey]);
 
   useEffect(() => {
     // Scroll chat to bottom
@@ -253,7 +264,7 @@ function Dashboard({ user, userIdentity }) {
   const generateSchedule = useCallback(async (trigger = 'initial_load', {
     preferencesSaved = false, historyImported = false, selectedCourseIds,
   } = {}) => {
-    if (schedulingRef.current) return;
+    if (schedulingRef.current || isScheduleGenerating()) return;
     const isLatest = beginScheduleGeneration();
     schedulingRef.current = true;
     setIsScheduling(true);
@@ -275,12 +286,12 @@ function Dashboard({ user, userIdentity }) {
         return;
       }
 
-      const data = await scheduleAPI.generate({
+      const data = await trackScheduleGeneration(scheduleAPI.generate({
         userId: userIdentity,
         constraints,
         surface: 'dashboard',
         trigger,
-      });
+      }));
       if (!isLatest()) return;
 
       const notice = buildScheduleNotice(data);
@@ -330,7 +341,7 @@ function Dashboard({ user, userIdentity }) {
       schedulingRef.current = false;
       setIsScheduling(false);
     }
-  }, [applyGeneratedSchedule, beginScheduleGeneration, buildAvoidanceConstraints, buildRecommendation, logScheduleRegenerated, markPreferencesPending, userAddedCourseIds, userIdentity]);
+  }, [applyGeneratedSchedule, beginScheduleGeneration, buildAvoidanceConstraints, buildRecommendation, isScheduleGenerating, logScheduleRegenerated, markPreferencesPending, trackScheduleGeneration, userAddedCourseIds, userIdentity]);
   
   useEffect(() => {
     if (scheduleLoading || userIdentity === null) return;
@@ -350,7 +361,7 @@ function Dashboard({ user, userIdentity }) {
     }
     // 兩種匯入入口都走同一條重排路徑。先清掉已載入的快照，重排失敗時也不顯示舊課。
     if (needsHistoryReschedule) {
-      if (importedHistoryLocationRef.current === location.key || schedulingRef.current) return;
+      if (importedHistoryLocationRef.current === location.key || schedulingRef.current || isScheduleGenerating()) return;
       importedHistoryLocationRef.current = location.key;
       initialGenerationUserRef.current = userIdentity;
       const selectedCourseIds = userAddedCourseIds();
@@ -371,7 +382,7 @@ function Dashboard({ user, userIdentity }) {
     if (initialGenerationUserRef.current === userIdentity) return;
     initialGenerationUserRef.current = userIdentity;
     void generateSchedule();
-  }, [clearGeneratedSchedule, generateSchedule, hasSavedSchedule, historySyncSummary, markPreferencesPending, needsHistoryReschedule, schedule.length, scheduleLoading, userAddedCourseIds, userIdentity, location, navigate]);
+  }, [clearGeneratedSchedule, generateSchedule, hasSavedSchedule, historySyncSummary, isScheduleGenerating, markPreferencesPending, needsHistoryReschedule, schedule.length, scheduleLoading, userAddedCourseIds, userIdentity, location, navigate]);
 
   // 階段 5：歷史修課回饋。只在同意個人化學習時查；查不到不影響排課。
   useEffect(() => {
@@ -386,15 +397,19 @@ function Dashboard({ user, userIdentity }) {
   // 標籤目錄不隨使用者變動，載入一次即可。
   useEffect(() => {
     let cancelled = false;
+    setTagsLoading(true);
+    setTagsError(false);
 
     profileAPI.getPreferenceTags()
       .then(data => {
         if (!cancelled) setTagGroups(data.groups || []);
       })
-      .catch(() => { /* 取不到就不顯示偏好面板，不影響課表 */ });
+      // 取不到不影響課表，但要讓使用者知道並能重試，不能只留一個空面板。
+      .catch(() => { if (!cancelled) setTagsError(true); })
+      .finally(() => { if (!cancelled) setTagsLoading(false); });
 
     return () => { cancelled = true; };
-  }, []);
+  }, [tagsReloadKey]);
 
   const reflectSavedPreferences = useCallback(profile => {
     savedProfileRef.current = profile;
@@ -427,8 +442,12 @@ function Dashboard({ user, userIdentity }) {
   }, [userIdentity, loadSavedPreferences]);
 
   const preferenceControlsDisabled = !prefsReady || isScheduling || scheduleLoading || chatLoading;
+  // 版面位移（CLS）：學分標籤要等 Profile、課表與避開清單要等已存課表載入完才定稿。
+  // 先畫出半成品再變形，會把下方課表往下推（2026-12-04 手機尺寸量到 0.20）。
+  const scheduleReady = !scheduleLoading && !refreshingImportedSchedule;
+  const statsReady = scheduleReady && prefsReady;
   const persistDashboardPreferences = updates => {
-    if (preferenceControlsDisabled || chatSendingRef.current || schedulingRef.current) return Promise.resolve(false);
+    if (preferenceControlsDisabled || chatSendingRef.current || schedulingRef.current || isScheduleGenerating()) return Promise.resolve(false);
     const version = ++preferenceWriteVersion.current;
     const isLatest = () => version === preferenceWriteVersion.current;
     setSavingPrefs(true);
@@ -515,7 +534,7 @@ function Dashboard({ user, userIdentity }) {
 
   const handleChatSend = async (overrideMsg) => {
     const msg = overrideMsg || chatInput.trim();
-    if (!msg || chatSendingRef.current || chatHistoryLoading || applyingPreferencesRef.current || schedulingRef.current) return;
+    if (!msg || chatSendingRef.current || chatHistoryLoading || applyingPreferencesRef.current || schedulingRef.current || isScheduleGenerating()) return;
 
     // 聊天記憶與偏好更新都寫進這位使用者，不得退回 `default`。
     if (userIdentity === null) {
@@ -695,7 +714,7 @@ function Dashboard({ user, userIdentity }) {
   // 底下的「有 N 門課未被排入」卻還是舊方案的數字。
   const handleSelectPlan = async (variantId) => {
     if (variantId === selectedPlanId) return { success: true };
-    if (switchingPlan || schedulingRef.current) return { success: false, message: '課表正在更新，請稍後再切換。' };
+    if (switchingPlan || schedulingRef.current || isScheduleGenerating()) return { success: false, message: '課表正在更新，請稍後再切換。' };
     const target = plans.find(plan => plan.id === variantId);
     setSwitchingPlan(true);
     try {
@@ -738,7 +757,8 @@ function Dashboard({ user, userIdentity }) {
 
       <div className="dashboard-content">
         {/* Left Sidebar: Preferences */}
-        <aside className="left-sidebar">
+        {/* 窄螢幕時偏好面板在課表下方，載入中先佔住高度，避免標籤出現時把聊天面板往下推（CLS）。 */}
+        <aside className="left-sidebar" aria-busy={tagsLoading}>
           <div className="sidebar-section">
             <h3 className="sidebar-section-title">我的排課偏好</h3>
             {prefsError && (
@@ -746,6 +766,12 @@ function Dashboard({ user, userIdentity }) {
             )}
             {savingPrefs ? <p className="sidebar-skill-desc" role="status">正在保存偏好…</p>
               : preferencesPending && <p className="sidebar-skill-desc" role="status">偏好已保存，尚未套用到目前課表。</p>}
+            {tagsError && (
+              <p className="sidebar-skill-desc" role="alert">
+                偏好選項載入失敗。
+                <button type="button" className="link-button" onClick={() => setTagsReloadKey(key => key + 1)}>重試</button>
+              </p>
+            )}
             <div className="sidebar-prefs">
               {tagGroups.flatMap(group => group.tags).map(tag => (
                 <label key={tag} className="sidebar-pref-item">
@@ -781,16 +807,25 @@ function Dashboard({ user, userIdentity }) {
                 flexWrap: 'wrap',
                 alignItems: 'center',
                 gap: '8px',
+                // 標籤載入前先佔住一行高度，出現時才不會把下面的按鈕往下推。
+                minHeight: '34px',
               }}
             >
-              {!refreshingImportedSchedule && <span className="stat-badge course-badge" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+              {!statsReady && !refreshingImportedSchedule && (
+                // 載入前放同樣寬度的隱形標籤，讓標題列一開始就是最終的排法，不會載入後才換行（CLS）。
+                <span aria-hidden="true" style={{ visibility: 'hidden', display: 'contents' }}>
+                  <span className="stat-badge course-badge" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>📚 10 門課</span>
+                  <span className="stat-badge credit-badge" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>🎓 22 學分｜目標 12～25 ✎</span>
+                </span>
+              )}
+              {statsReady && <span className="stat-badge course-badge" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
                 📚 {schedule.length} 門課
               </span>}
-              {!refreshingImportedSchedule && (
+              {statsReady && (
                 <CreditEditor totalCredits={totalCredits} profile={savedProfile}
                   disabled={preferenceControlsDisabled || savingPrefs} onSave={handleCreditSave} />
               )}
-              {!refreshingImportedSchedule && hasNonGraduationCredits && (
+              {statsReady && hasNonGraduationCredits && (
                 <span
                   className="stat-badge credit-badge"
                   title="軍訓國防科技、體育、班級活動依校規不計入畢業學分"
@@ -862,7 +897,7 @@ function Dashboard({ user, userIdentity }) {
 
           </div>
 
-          {((!refreshingImportedSchedule && plans.length > 0) || sessionAvoidances.length > 0 || savedAvoidances.length > 0) && (
+          {!scheduleLoading && ((!refreshingImportedSchedule && plans.length > 0) || sessionAvoidances.length > 0 || savedAvoidances.length > 0) && (
             <div className="schedule-plan-toolbar">
               {!refreshingImportedSchedule && (
                 <PlanSwitcher plans={plans} selectedPlanId={selectedPlanId} recommendedPlanId={recommendedPlanId}
@@ -873,7 +908,9 @@ function Dashboard({ user, userIdentity }) {
             </div>
           )}
 
-          <div className="schedule-wrapper" aria-busy={isScheduling || refreshingImportedSchedule}>
+          {/* 載入完成時換一個新的節點：上方工具列與課表同時出現，既有節點不會被推動。 */}
+          <div key={scheduleReady ? 'ready' : 'loading'} className="schedule-wrapper"
+            aria-busy={isScheduling || refreshingImportedSchedule || scheduleLoading}>
             {!refreshingImportedSchedule && <div id="schedule-grid-container">
               <ScheduleGrid courses={schedule} onCourseClick={handleOpenDetail} onAlternativesClick={setAlternativesFor} />
             </div>}
@@ -908,7 +945,12 @@ function Dashboard({ user, userIdentity }) {
 
           <div className="chat-messages" ref={chatScrollRef}>
             {chatHistoryLoading && <p className="chat-history-status" role="status">正在載入對話…</p>}
-            {restoredChat?.failed && <p className="chat-history-status" role="status">暫時無法載入先前的對話。</p>}
+            {restoredChat?.failed && (
+              <p className="chat-history-status" role="status">
+                暫時無法載入先前的對話。
+                <button type="button" className="link-button" onClick={() => setChatReloadKey(key => key + 1)}>重試</button>
+              </p>
+            )}
             {!chatHistoryLoading && !restoredChat?.messages.length && !chatHistory.length && (
               <>
                 <div className="chat-message bot">
@@ -957,7 +999,12 @@ function Dashboard({ user, userIdentity }) {
           </div>
 
           <div className="chat-input-area">
-            {(restoredChat?.messages.length > 0 || chatHistory.length > 0) && (
+            {chatHistoryLoading ? (
+              // 還不知道有沒有對話紀錄時先佔住「查看範例」的高度（多數使用者有紀錄），避免載入後輸入框被往上推（CLS）。
+              <div style={{ visibility: 'hidden' }} aria-hidden="true" inert>
+                <AgentExamples schedule={schedule} onPick={pickExample} compact />
+              </div>
+            ) : (restoredChat?.messages.length > 0 || chatHistory.length > 0) && (
               <AgentExamples schedule={schedule} onPick={pickExample} compact />
             )}
             <div className="input-box">

@@ -1,0 +1,37 @@
+/* 自 App.css 移出（2026-12-04）：只有 SearchPage 用到，跟著它延後載入，首頁不必下載。 */
+/* ===== Search Page ===== */
+.search-content { flex: 1; display: flex; padding: 20px; gap: 20px; overflow: hidden; }
+.search-sidebar { width: 320px; background: var(--bg-card); border-radius: var(--radius-lg); border: 1px solid var(--border-color); padding: 20px; display: flex; flex-direction: column; overflow-y: auto; }
+.search-sidebar h2 { font-size: 1.2rem; margin-bottom: 16px; }
+.search-tabs { display: flex; background: var(--bg-primary); border-radius: var(--radius-md); padding: 4px; margin-bottom: 20px; }
+.search-tab { flex: 1; padding: 8px 4px; text-align: center; background: transparent; border: none; font-weight: 600; color: var(--text-muted); border-radius: var(--radius-sm); font-size: 0.82rem; transition: all var(--transition-fast); }
+.search-tab.active { background: var(--bg-card); color: var(--accent-blue); box-shadow: var(--shadow-sm); }
+.search-form { display: flex; flex-direction: column; gap: 16px; }
+.form-group { display: flex; flex-direction: column; gap: 6px; }
+.form-row { display: flex; gap: 12px; }
+.form-row .form-group { flex: 1; }
+.form-group label { font-size: 0.85rem; font-weight: 600; color: var(--text-secondary); }
+.form-group .required { color: var(--accent-red); }
+.form-group input, .form-group select { padding: 10px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); background: var(--bg-primary); color: var(--text-primary); font-size: 0.9rem; transition: border-color var(--transition-fast); }
+.form-group input:focus, .form-group select:focus { outline: none; border-color: var(--accent-blue); }
+/* 查詢頁「只看通識課程」：獨立一列，外框與上方輸入框對齊 */
+.search-gened-label { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-sm); border: 1px solid var(--border-color); background: var(--bg-primary); color: var(--text-primary); font-size: 0.9rem; font-weight: 600; cursor: pointer; }
+.search-gened-label input[type="checkbox"] { width: 18px; height: 18px; margin: 0; padding: 0; accent-color: var(--accent-blue); }
+.search-submit-btn { margin-top: 8px; padding: 12px; background: var(--accent-blue); color: white; border: none; border-radius: var(--radius-md); font-weight: 600; font-size: 1rem; transition: background var(--transition-fast); }
+.search-submit-btn:hover { background: var(--accent-blue-light); }
+.search-submit-btn:disabled { opacity: 0.7; cursor: not-allowed; }
+.search-form-actions { display: flex; gap: 8px; margin-top: 8px; }
+.search-form-actions .search-submit-btn { flex: 1; margin-top: 0; }
+.search-reset-btn {
+  display: inline-flex; align-items: center; justify-content: center; width: 44px;
+  border: 1px solid var(--border-color); border-radius: var(--radius-md);
+  background: var(--bg-primary); color: var(--text-secondary); cursor: pointer;
+}
+.search-reset-btn:hover:not(:disabled) { border-color: var(--accent-blue); color: var(--accent-blue); }
+.search-reset-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+.watchlist-help { padding: 20px 8px; text-align: center; color: var(--text-secondary); }
+.watchlist-help svg { color: var(--accent-red); margin-bottom: 10px; }
+.watchlist-help h3 { color: var(--text-primary); font-size: 1rem; margin-bottom: 8px; }
+.watchlist-help p { font-size: 0.82rem; line-height: 1.6; }
+.search-results-area { flex: 1; background: var(--bg-card); border-radius: var(--radius-lg); border: 1px solid var(--border-color); padding: 24px; overflow-y: auto; }
+.results-header { margin-bottom: 20px; padding-bottom: 12px; border-bottom: 1px solid var(--border-color); }

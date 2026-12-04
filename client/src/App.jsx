@@ -1,27 +1,29 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext';
 import { useAuth } from './contexts/useAuth';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { ScheduleProvider } from './contexts/ScheduleContext';
-import LoginPage from './pages/LoginPage';
-import ControlledHistoryMockPage from './pages/ControlledHistoryMockPage';
-import RegisterPage from './pages/RegisterPage';
-import CourseHistoryImportPage from './pages/CourseHistoryImportPage';
-import CourseHistoryPage from './pages/CourseHistoryPage';
-import HistoryOnboardingPage from './pages/HistoryOnboardingPage';
-import FirstSchedulePage from './pages/FirstSchedulePage';
-import SetupPage from './pages/SetupPage';
-import InterestExplorationPage from './pages/InterestExplorationPage';
-import DashboardPage from './pages/DashboardPage';
-import GraduationPage from './pages/GraduationPage';
-import PrivacyPage from './pages/PrivacyPage';
-import SearchPage from './pages/SearchPage';
-import ExplorePage from './pages/ExplorePage';
 import './App.css';
 
 import { useLocation } from 'react-router-dom';
 import { getUserIdentity } from './utils/userIdentity';
 import { getInterestExplorationState } from './services/interestExplorationState';
+
+const LoginPage = lazy(() => import('./pages/LoginPage'));
+const ControlledHistoryMockPage = import.meta.env.DEV ? lazy(() => import('./pages/ControlledHistoryMockPage')) : null;
+const RegisterPage = lazy(() => import('./pages/RegisterPage'));
+const CourseHistoryImportPage = lazy(() => import('./pages/CourseHistoryImportPage'));
+const CourseHistoryPage = lazy(() => import('./pages/CourseHistoryPage'));
+const HistoryOnboardingPage = lazy(() => import('./pages/HistoryOnboardingPage'));
+const FirstSchedulePage = lazy(() => import('./pages/FirstSchedulePage'));
+const SetupPage = lazy(() => import('./pages/SetupPage'));
+const InterestExplorationPage = lazy(() => import('./pages/InterestExplorationPage'));
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const GraduationPage = lazy(() => import('./pages/GraduationPage'));
+const PrivacyPage = lazy(() => import('./pages/PrivacyPage'));
+const SearchPage = lazy(() => import('./pages/SearchPage'));
+const ExplorePage = lazy(() => import('./pages/ExplorePage'));
 
 // 首次設定的頁面：保存偏好 → 2選1 探索 → 首次排課（2026-11-28 把探索放回流程）。
 const ONBOARDING_PATHS = ['/privacy', '/onboarding', '/setup', '/onboarding/myfcu', '/interest-exploration', '/onboarding/schedule'];
@@ -149,7 +151,9 @@ function App() {
       <ThemeProvider>
         <AuthProvider>
           <ScheduleProvider>
-            <AppRoutes />
+            <Suspense fallback={<div className="route-loading" role="status">正在載入頁面…</div>}>
+              <AppRoutes />
+            </Suspense>
           </ScheduleProvider>
         </AuthProvider>
       </ThemeProvider>

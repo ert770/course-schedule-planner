@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { validateSchedule } from '../skills/scheduler.js';
 import { validateScheduleAgainstConstraints } from '../skills/scheduleValidator.js';
-import { saveSchedule, getSavedSchedules, getScheduleAvoidances, updateScheduleAvoidances } from '../services/memoryService.js';
+import { saveSchedule, getSavedSchedules, getLatestSavedSchedule, getScheduleAvoidances, updateScheduleAvoidances } from '../services/memoryService.js';
 import { generateForUser, counterfactualForUser } from '../services/scheduleService.js';
 import { listAlternatives } from '../services/replacementService.js';
 import { requireIdentity } from '../middleware/requireIdentity.js';
@@ -119,6 +119,12 @@ router.post('/save', requireIdentity, requireServiceConsent, async (req, res) =>
 router.get('/saved', requireIdentity, requireServiceConsent, async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   try {
+    // ?latest=1：只回最新一份（首頁載入用），回應格式不變，仍是陣列。
+    if (req.query.latest === '1') {
+      const latest = await getLatestSavedSchedule(req.identity);
+      res.json({ schedules: latest ? [latest] : [] });
+      return;
+    }
     const schedules = await getSavedSchedules(req.identity);
     res.json({ schedules });
   } catch (err) {

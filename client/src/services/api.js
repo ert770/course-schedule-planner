@@ -227,7 +227,8 @@ export const scheduleAPI = {
       }),
     }),
   getSaved: (userId, signal) => request(
-    `/schedule/saved?userId=${encodeURIComponent(userId)}`,
+    // latest=1：首頁只用最新一份，不必下載全部歷史版本。
+    `/schedule/saved?userId=${encodeURIComponent(userId)}&latest=1`,
     { cache: 'no-store', noAuthRedirect: true, signal },
   ),
   getAvoidances: (userId, signal) => request(
