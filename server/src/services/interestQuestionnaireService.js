@@ -49,6 +49,11 @@ import { sha256Hex } from '../utils/hash.js';
 import { getInterestTopicGroups } from './interestMenuService.js';
 import { resolveFollowupMode } from './interestFollowupService.js';
 import { getOpenAIClient, getOpenAIModel } from './openaiClient.js';
+import {
+  getPrecomputedCardQuestion,
+  getPrecomputedDirectionCopy,
+  getPrecomputedTopicCopy,
+} from '../data/interestQuestionnairePrecomputed.js';
 
 export const QUESTIONNAIRE_STAGES = Object.freeze(['group', 'detail', 'card', 'summary']);
 const DIRECTION_CARD_LIMIT = 4;
@@ -384,8 +389,10 @@ async function buildGroupQuestion({ group, seenOptionIds, all = false }, menu, d
   // 每個方向的代表主題（依課程數）：給語言模型當描述依據，也列在選項底下讓使用者知道這個方向包含什麼。
   const topicsOf = new Map(batch.map(option => [option.id, detailCandidatesFor(menu, group, option.id).map(tag => tag.name)]));
 
-  // 有預設文案的直接用；沒有的整批交給語言模型（一次請求），失敗就用目錄名稱。
-  const pending = batch.filter(option => !defaultCopyFor(group, option));
+  // 有預設文案的直接用；其次用預先產生的文案（`scripts/buildInterestQuestionnaireCopy.js`，2026-12-04）；
+  // 兩者都沒有的才整批交給語言模型（一次請求），失敗就用目錄名稱。
+  const precomputed = deps.getPrecomputedDirection ?? getPrecomputedDirectionCopy;
+  const pending = batch.filter(option => !defaultCopyFor(group, option) && !precomputed(group, option.id));
   const rewritten = await rewriteCopies({
     stage: 'group',
     group,
@@ -399,10 +406,14 @@ async function buildGroupQuestion({ group, seenOptionIds, all = false }, menu, d
   const sources = [];
   const rendered = batch.map(option => {
     const preset = defaultCopyFor(group, option);
+    const stored = preset ? null : precomputed(group, option.id);
     let copy;
     if (preset) {
       copy = { title: preset.title, description: preset.description };
       sources.push('default');
+    } else if (stored) {
+      copy = { title: stored.title, description: stored.description };
+      sources.push('precomputed');
     } else if (rewritten.value) {
       copy = rewritten.value.copies[pending.indexOf(option)];
       sources.push('gpt');
@@ -516,22 +527,41 @@ async function buildCardQuestion({ direction, seenTagIds, all = false }, menu, d
   // all：設定頁的可捲動清單一次列出這個方向全部主題（上限同大題，2026-11-28 使用者要求子問題也不只三個）。
   ].slice(0, all ? QUESTIONNAIRE_ALL_OPTIONS_LIMIT : CARD_TOPIC_LIMIT);
   const questionTemplate = `「${block.title}」裡，你想先接觸哪些主題？`;
+  // 預先產生的文案查得到就直接用（2026-12-04）；查不到的主題才交給語言模型。
+  const topicCopy = deps.getPrecomputedTopic ?? getPrecomputedTopicCopy;
+  const stored = new Map(batch.map(tag => [tag.tagId, topicCopy(direction.group, direction.categoryId, tag.tagId)]));
+  const pending = batch.filter(tag => !stored.get(tag.tagId));
   const rewritten = await rewriteCopies({
     stage: 'card', group: direction.group, parentLabel: block.categoryLabel, questionTemplate,
-    items: batch.map(tag => ({ categoryLabel: block.categoryLabel, topicLabels: [tag.name] })),
+    items: pending.map(tag => ({ categoryLabel: block.categoryLabel, topicLabels: [tag.name] })),
   }, deps);
+  const storedQuestion = pending.length === 0
+    ? (deps.getPrecomputedQuestion ?? getPrecomputedCardQuestion)(direction.group, direction.categoryId)
+    : null;
 
-  return {
-    ...base,
-    question: batch.length ? (rewritten.value?.question ?? questionTemplate) : null,
-    options: batch.map((tag, index) => ({
+  const sources = [];
+  const options = batch.map(tag => {
+    const copy = stored.get(tag.tagId);
+    if (copy) {
+      sources.push('precomputed');
+      return { tagId: tag.tagId, name: tag.name, title: copy.title, description: copy.description };
+    }
+    const index = pending.indexOf(tag);
+    sources.push(rewritten.value ? 'gpt' : 'fixed');
+    return {
       tagId: tag.tagId,
       name: tag.name,
       title: rewritten.value?.copies[index].title ?? tag.name,
       description: rewritten.value?.copies[index].description ?? '',
-    })),
+    };
+  });
+
+  return {
+    ...base,
+    question: batch.length ? (storedQuestion ?? rewritten.value?.question ?? questionTemplate) : null,
+    options,
     hasMore: seen.size === 0 && available.length > batch.length,
-    source: rewritten.value ? 'gpt' : 'fixed',
+    source: sources.length ? sourceOf(sources) : 'fixed',
     ...(rewritten.fallbackReason ? { fallbackReason: rewritten.fallbackReason } : {}),
   };
 }

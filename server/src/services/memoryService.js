@@ -1,5 +1,5 @@
 import {
-  getAll, insert, upsertByField, clearCollection, getUserCourseHistory,
+  getAll, getUserPreferenceRow, insert, upsertByField, clearCollection, getUserCourseHistory,
 } from '../db/database.js';
 import { normalizeProfile } from '../data/profileSchema.js';
 import { isMysqlConfigured, queryRows, withTransaction } from '../db/mysql.js';
@@ -89,8 +89,8 @@ async function readCourseHistory(identity) {
 // （集合名稱維持不變，是這個 store 的邏輯名稱）。寫不進 MySQL 時
 // `upsertByField()` 會拋錯，不再有靜默落到本機檔案的後路。
 export async function getUserPreferences(identity) {
-  const prefs = (await getAll('user_preferences'))
-    .find(profile => String(profile.userId) === String(identity.canonicalId));
+  // 只查這一個人（2026-12-04），不再撈整張 User_Profiles。
+  const prefs = await getUserPreferenceRow(identity.canonicalId);
 
   const history = await readCourseHistory(identity);
 

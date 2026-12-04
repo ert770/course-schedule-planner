@@ -850,6 +850,10 @@ solver 狀態，以及課程、評價與 `recommendationReason` 欄位。這避�
 - **驗證**：參照必須依序是 `o1…oN`、數量與輸入相同；標題 ≤ 24 字、說明 ≤ 60 字，壓成單行、不可為空或含網址。任何一項不符
   整批退回固定文案（`invalid_gpt_output`）；題幹不可用時只有題幹退回固定題幹。stage=group 一律用該組的固定題幹，不採用模型的題幹。
 - **快取與關閉**：依輸入內容快取 24 小時、失敗不快取；`INTEREST_FOLLOWUP_MODE=fixed` 或沒有 `OPENAI_API_KEY` 不呼叫。
+- **預先產生一輪（2026-12-04）**：`server/scripts/buildInterestQuestionnaireCopy.js` 掃過所有班別的候選池，用同一份
+  `QUESTIONNAIRE_INSTRUCTIONS` 與輸出格式分批改寫方向與具體主題，結果存在 `server/src/data/interestQuestionnaireCopy.generated.json`。
+  作答時先查這份檔案，查不到的項目才即時呼叫語言模型；第一次打開不必再等 5～9 秒。方向的描述依據取跨班別最常出現的
+  主題。改了提示詞或輸出格式後要重跑腳本（`--force` 全部重做），否則執行時仍會用舊文案。
 - 修改 `QUESTIONNAIRE_INSTRUCTIONS`、輸入或輸出格式時，同步更新本節與 `server/test/interestQuestionnaireService.test.js`。
 
 ## 課程主題標籤分群（離線建檔，ADR-028）

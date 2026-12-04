@@ -971,7 +971,9 @@ async function getMysqlReviews() {
   return getCachedMysqlReviews();
 }
 
-async function getMysqlUserPreferences() {
+// `canonicalId` 有值時只查那一個人（2026-12-04）：原本每次讀 Profile 都撈整張
+// `User_Profiles` 再在程式裡篩，熱的時候也要 0.3 秒、冷的時候近 2 秒，而排課與首頁很多地方都會讀。
+async function getMysqlUserPreferences(canonicalId = null) {
   // `class_name` 只在欄位存在時才選取——直接寫進 SQL 會讓欄位尚未新增的環境
   // 整個查詢失敗，等於所有 profile 一起壞掉。
   const columns = [
@@ -1005,11 +1007,19 @@ async function getMysqlUserPreferences() {
     columns.push('admission_year');
   }
 
+  const hasStudentId = columns.includes('student_id');
+  // 舊列可能還沒有 student_id，只能靠 users.json 對照 user_id，所以兩個條件都要查；
+  // 回傳後仍由呼叫端用 canonical ID 比對，結果與全表掃描再篩選相同。
+  const where = canonicalId === null ? ''
+    : hasStudentId ? 'WHERE `student_id` = ? OR `user_id` = ?' : 'WHERE `user_id` = ?';
+  const params = canonicalId === null ? []
+    : hasStudentId ? [String(canonicalId), String(toMysqlUserId(canonicalId))] : [String(toMysqlUserId(canonicalId))];
   const rows = await queryRows(`
     SELECT ${columns.map(column => `\`${column}\``).join(', ')}
     FROM \`User_Profiles\`
+    ${where}
     ORDER BY \`user_id\`
-  `);
+  `, params);
   // `User_Profiles` 是 profile 的**唯一**來源。先前這裡還會串接
   // `user_preferences.json` 裡沒有 MySQL 對應列的 profile、以及 `users.json`
   // 的 `className` 後備——同一份資料存兩個檔案、各自演化，實測就出現過 MySQL
@@ -1199,6 +1209,14 @@ async function readCollectionBySource(collection) {
   if (collection === 'user_preferences') return getMysqlUserPreferences();
 
   return readCollection(collection);
+}
+
+/** 只讀一個人的 Profile 列（MySQL 用 WHERE；JSON 後備照舊全讀再篩）。 */
+export async function getUserPreferenceRow(canonicalId) {
+  const matches = profile => String(profile.userId) === String(canonicalId);
+  assertMysqlAvailable('user_preferences');
+  if (!usesMysql('user_preferences')) return readCollection('user_preferences').find(matches) ?? null;
+  return (await getMysqlUserPreferences(canonicalId)).find(matches) ?? null;
 }
 
 export async function getAll(collection) {

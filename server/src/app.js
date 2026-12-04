@@ -24,6 +24,7 @@ import { assertSessionSecretConfigured } from './services/sessionService.js';
 import { assertPrivacyConfigured } from './services/privacyService.js';
 import { assertInterestConfig, resolveCfInterestMode } from './skills/interestAlphas.js';
 import { startCourseNeighborSchedule } from './services/courseNeighborService.js';
+import { startCacheWarmup } from './services/cacheWarmupService.js';
 import { getHighsRuntime } from './skills/optimization/highsRuntime.js';
 import { setSchedulingHighsRuntime } from './skills/scheduler.js';
 
@@ -111,6 +112,8 @@ export async function startServer(port = PORT) {
   // The simulated remote browser must never be reachable from another machine.
   const host = resolveControlledBrowserListenHost(process.env);
   return app.listen(port, host, () => {
+    // 啟動後先把常用快取載好，第一位使用者不必等（見 cacheWarmupService.js）。
+    startCacheWarmup();
     console.log(`\n🚀 課表規劃推薦系統後端已啟動`);
     console.log(`   http://localhost:${port}`);
     console.log(`   API: http://localhost:${port}/api\n`);

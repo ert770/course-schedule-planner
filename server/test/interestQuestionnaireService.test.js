@@ -1,4 +1,4 @@
-import { describe, test, beforeEach, afterEach } from 'node:test';
+import { after, before, describe, test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { interestTagCatalog } from '../src/data/interestTagCatalog.js';
@@ -26,6 +26,12 @@ import {
   validateQuestionRequest,
 } from '../src/services/interestQuestionnaireService.js';
 import { handleInterestQuestionRequest } from '../src/routes/profile.js';
+import { setPrecomputedCopyForTests } from '../src/data/interestQuestionnairePrecomputed.js';
+
+// 預先產生的文案檔（scripts/buildInterestQuestionnaireCopy.js）會依真實分類 ID 命中，
+// 這裡預設關掉，讓既有測試照舊驗證即時改寫與固定文案；預先文案的路徑由 QN19、QN20 用注入的查表測。
+before(() => setPrecomputedCopyForTests(null));
+after(() => setPrecomputedCopyForTests(undefined));
 
 // 課程主題問答 v1（ADR-027）。語言模型一律用注入的假 client，候選池用注入的假選單，不連資料庫、不打 API。
 // 標籤取自真實標籤目錄；為了讓每個大類別的課程數可預期，只用「所有分類路徑都在同一個大類別底下」的標籤。
@@ -479,6 +485,57 @@ describe('課程主題問答：stage=summary 與輸出驗證', () => {
     assert.deepEqual(value.copies, [{ title: '標題', description: '說明 第二行' }]);
     assert.equal(normalizeQuestionOutput({ question: 'q', options: [] }, 1), null);
     assert.equal(normalizeQuestionOutput(null, 1), null);
+  });
+});
+
+describe('課程主題問答：預先產生的文案（2026-12-04）', () => {
+  beforeEach(() => resetQuestionnaireCacheForTests());
+
+  test('QN19 主問題：查得到預先文案的方向直接用、不呼叫語言模型；查不到的才送給語言模型', async () => {
+    const getMenu = fakeMenu({ outside: outsideCourses });
+    const first = await getInterestQuestion(
+      { stage: 'group', filters: FILTERS, group: 'outside', seenOptionIds: [] }, { getMenu, mode: 'fixed' });
+    const seenOptionIds = first.options.map(option => option.categoryId);
+    const all = await getInterestQuestion(
+      { stage: 'group', filters: FILTERS, group: 'outside', seenOptionIds }, { getMenu, mode: 'fixed' });
+    const [storedId, missingId] = all.options.map(option => option.categoryId);
+    const client = fakeClient(({ input }) => reply({ question: 'q', options: JSON.parse(input).options.map(
+      item => ({ optionRef: item.optionRef, title: `即時${item.optionRef}`, description: '一句說明。' })) }));
+    const result = await getInterestQuestion(
+      { stage: 'group', filters: FILTERS, group: 'outside', seenOptionIds },
+      { getMenu, mode: 'gpt', getClient: () => client,
+        getPrecomputedDirection: (group, id) => (group === 'outside' && id === storedId ? { title: '預先標題', description: '預先說明。' } : null) },
+    );
+    const byId = new Map(result.options.map(option => [option.categoryId, option]));
+    assert.equal(byId.get(storedId).title, '預先標題');
+    assert.equal(byId.get(missingId).title, '即時o1');
+    assert.equal(client.calls.length, 1);
+    assert.equal(JSON.parse(client.calls[0].params.input).options.length, 1);
+    assert.equal(result.source, 'mixed');
+
+    const allStored = fakeClient(() => { throw new Error('不應呼叫'); });
+    const stored = await getInterestQuestion(
+      { stage: 'group', filters: FILTERS, group: 'outside', seenOptionIds },
+      { getMenu, mode: 'gpt', getClient: () => allStored, getPrecomputedDirection: () => ({ title: '預先', description: '說明。' }) },
+    );
+    assert.equal(stored.source, 'precomputed');
+    assert.equal(allStored.calls.length, 0);
+  });
+
+  test('QN20 子問題：全部主題都有預先文案時不呼叫語言模型，並用預先題幹', async () => {
+    const direction = { group: 'outside', categoryId: mainByName.get('語言、文學與溝通').id };
+    const getMenu = fakeMenu({ outside: outsideCourses });
+    const { value: request } = validateQuestionRequest({ ...FILTERS, stage: 'card', direction, all: true });
+    const client = fakeClient(() => { throw new Error('不應呼叫'); });
+    const result = await getInterestQuestion(request, {
+      getMenu, mode: 'gpt', getClient: () => client,
+      getPrecomputedTopic: (group, categoryId, tagId) => ({ title: `預先${tagId.slice(-3)}`, description: '預先說明。' }),
+      getPrecomputedQuestion: () => '預先產生的題幹？',
+    });
+    assert.equal(client.calls.length, 0);
+    assert.equal(result.source, 'precomputed');
+    assert.equal(result.question, '預先產生的題幹？');
+    assert.ok(result.options.every(option => option.title.startsWith('預先')));
   });
 });
 

@@ -1783,7 +1783,10 @@ Response：
 topics: [{ group, categoryId, tagId, name, duplicate }] }`；`available: false` 表示該方向目前不在候選池，同一標籤第二次出現時
 `duplicate: true`。
 
-- （以下只適用 `stage=group`）`source` 為 `default`、`gpt`、`fixed` 或 `mixed`。**固定文案後備**：沒有 `OPENAI_API_KEY`、`INTEREST_FOLLOWUP_MODE=fixed`、
+- **預先產生的文案**（2026-12-04）：`stage=group` 的方向與 `stage=card` 的具體主題，先查 `server/src/data/interestQuestionnaireCopy.generated.json`
+  （由 `server/scripts/buildInterestQuestionnaireCopy.js` 掃過所有班別的候選池、請語言模型產生一輪）。查得到就直接用、不即時呼叫語言模型，
+  `source` 為 `precomputed`；查不到的項目才走下面的即時改寫或固定文案。`stage=card` 也回 `source`。
+- （以下只適用 `stage=group`）`source` 為 `default`、`precomputed`、`gpt`、`fixed` 或 `mixed`。**固定文案後備**：沒有 `OPENAI_API_KEY`、`INTEREST_FOLLOWUP_MODE=fixed`、
   逾時（12 秒，不重試）、呼叫失敗，或輸出的參照、順序、數量與輸入不符、文字過長或含網址，整批改用固定文案：方向的短標題用目錄名稱、
   說明列代表課；細項的短標題用標籤名稱；題幹用固定題幹。頂層 `fallbackReason` 為 `mode_fixed`、`no_api_key`、`gpt_timeout`、
   `gpt_error` 或 `invalid_gpt_output`。**出題失敗不回錯誤**。

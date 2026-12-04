@@ -135,6 +135,39 @@ function clearStoredAvoidances(identity) {
   }
 }
 
+// 這次排課的全部方案（2026-12-04）。資料庫只存畫面上那一份課表（Saved_Schedules），
+// 其他方案與方案說明原本只在記憶體裡，重新整理就消失。存在 sessionStorage：
+// 同一個分頁重新整理後還原；關掉分頁、換瀏覽器或換裝置就不保留（使用者選的做法 a）。
+// 還原時要求已存課表與存下時畫面上的課表相同，否則代表課表已被別處更新，不還原舊方案。
+const PLAN_STORAGE_PREFIX = 'schedulePlans:';
+
+function planStorageKey(identity) {
+  return `${PLAN_STORAGE_PREFIX}${identity ?? 'anonymous'}`;
+}
+
+function scheduleKeyOf(courses) {
+  return (courses ?? []).map(course => String(course?.sectionId ?? course?.id ?? '')).sort().join(',');
+}
+
+function readStoredPlans(identity) {
+  try {
+    const raw = sessionStorage.getItem(planStorageKey(identity));
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && Array.isArray(parsed.plans) && parsed.plans.length ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredPlans(identity, value) {
+  try {
+    if (value) sessionStorage.setItem(planStorageKey(identity), JSON.stringify(value));
+    else sessionStorage.removeItem(planStorageKey(identity));
+  } catch {
+    // 寫不進去（容量或隱私模式）就只少了重新整理後的還原，方案本身仍在記憶體裡。
+  }
+}
+
 function buildAvoidanceEntry(course, reason) {
   return {
     sectionId: Number(courseId(course)),
@@ -501,7 +534,19 @@ export function ScheduleProvider({ children }) {
         if (!cancelled && generation === accountGenerationRef.current) {
           setHasSavedSchedule(Boolean(latest) && valid);
           savedScheduleKeyRef.current = latest ? JSON.stringify(latest.scheduleData) : null;
+          const storedPlans = readStoredPlans(userIdentity);
           replaceSchedule(valid ? combined : manualCoursesRef.current);
+          if (storedPlans && valid && storedPlans.scheduleKey === scheduleKeyOf(scheduleRef.current)) {
+            const stored = storedPlans.recommendation;
+            recommendationRef.current = stored
+              ? { ...stored, systemRecommendedIds: new Set(stored.systemRecommendedIds ?? []) }
+              : null;
+            commitPlanOverrides(new Map(storedPlans.overrides ?? []));
+            setPlans(storedPlans.plans);
+            setSelectedPlanId(storedPlans.selectedPlanId ?? null);
+            setRecommendedPlanId(storedPlans.recommendedPlanId ?? null);
+            setPlanDiversity(storedPlans.planDiversity ?? null);
+          }
         }
       })
       .catch(err => {
@@ -519,7 +564,28 @@ export function ScheduleProvider({ children }) {
       if (generation === accountGenerationRef.current) accountGenerationRef.current += 1;
       controller.abort();
     };
-  }, [commitSavedAvoidances, privacyLoading, privacyStatus?.requiresAction, replaceSchedule, userIdentity, user?.watchlist]);
+  }, [commitPlanOverrides, commitSavedAvoidances, privacyLoading, privacyStatus?.requiresAction, replaceSchedule, userIdentity, user?.watchlist]);
+
+  // 方案或畫面上的課表一變就同步到 sessionStorage；載入中不寫，否則帳號重置時的空狀態會先把它清掉。
+  useEffect(() => {
+    if (loading || userIdentity === null) return;
+    if (!rawPlans.length) {
+      writeStoredPlans(userIdentity, null);
+      return;
+    }
+    const recommendation = recommendationRef.current;
+    writeStoredPlans(userIdentity, {
+      plans: rawPlans,
+      selectedPlanId,
+      recommendedPlanId,
+      planDiversity,
+      overrides: [...planOverrides.entries()],
+      recommendation: recommendation
+        ? { ...recommendation, systemRecommendedIds: [...(recommendation.systemRecommendedIds ?? [])] }
+        : null,
+      scheduleKey: scheduleKeyOf(schedule),
+    });
+  }, [loading, userIdentity, rawPlans, selectedPlanId, recommendedPlanId, planDiversity, planOverrides, schedule]);
 
   useEffect(() => {
     if (loading || userIdentity === null || scheduleToSave === null) return;

@@ -4,6 +4,7 @@
 
 ## 2026-12-04
 
+- [課程主題文案預先產生、啟動預熱、Profile 只查一人、方案重新整理後保留](./2026-12-04-precomputed-copy-warmup-plan-restore.md)
 - [課程表快取、排課狀態跨頁保留、載入失敗可重試、移除 Python 提示](./2026-12-04-course-cache-scheduling-state.md)
 - [首頁版面位移歸零、App.css 依頁面拆分](./2026-12-04-dashboard-cls-css-split.md)
 - [首頁只載入最新一份已存課表](./2026-12-04-saved-schedule-latest-only.md)
