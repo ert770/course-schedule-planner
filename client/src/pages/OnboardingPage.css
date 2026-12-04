@@ -1,0 +1,12 @@
+/* 自 App.css 移出（2026-12-04）：只有 OnboardingPage 用到，跟著它延後載入，首頁不必下載。 */
+/* ===== Onboarding Page ===== */
+.onboarding-page {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 100vh; background: var(--bg-primary);
+}
+.onboarding-btn {
+  padding: 14px 48px; background: var(--accent-blue); color: white;
+  border: none; border-radius: var(--radius-sm); font-size: 1rem; font-weight: 600;
+  transition: all var(--transition-normal);
+}
+.onboarding-btn:hover { background: var(--accent-blue-light); box-shadow: 0 4px 16px rgba(74,124,247,0.3); }

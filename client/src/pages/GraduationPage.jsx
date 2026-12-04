@@ -9,6 +9,7 @@ import { AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
 import TopNav from '../components/Layout/TopNav';
 import CourseActions, { CourseActionsProvider } from '../components/CourseCard/CourseActions';
 import CourseDetailModal from '../components/CourseCard/CourseDetailModal';
+import './GraduationPage.css';
 
 // `GET /api/graduation/:studentId` 的學分類別 key 對應中文標題。
 const CREDIT_CATEGORY_LABELS = {

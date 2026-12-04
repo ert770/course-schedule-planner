@@ -4,6 +4,7 @@ import { chatAPI } from '../../services/api';
 import { useAuth } from '../../contexts/useAuth';
 import { useSchedule } from '../../contexts/useSchedule';
 import { getUserIdentity } from '../../utils/userIdentity';
+import './ChatPanel.css';
 
 export default function ChatPanel({ onScheduleGenerated }) {
   // 聊天記憶與偏好更新都會寫進這位使用者，身分必須從 AuthContext 取得。

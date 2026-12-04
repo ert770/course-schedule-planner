@@ -8,6 +8,7 @@ import StudentScopeEditor from '../components/Profile/StudentScopeEditor';
 import PreferenceJourneySteps, { PreferenceBackButton } from '../components/Layout/PreferenceJourneySteps';
 import { ArrowRight, Loader2 } from 'lucide-react';
 import { getUserIdentity } from '../utils/userIdentity';
+import './SetupPage.css';
 import {
   getInterestExplorationState,
   startInterestExploration,

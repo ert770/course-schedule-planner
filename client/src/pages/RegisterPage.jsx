@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { GraduationCap } from 'lucide-react';
 import { authAPI } from '../services/api';
+import './AuthPages.css';
 
 const initial = { studentId: '', name: '', department: '', gradeLevel: '', className: '', password: '', confirmPassword: '' };
 export default function RegisterPage() {

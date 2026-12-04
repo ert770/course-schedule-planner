@@ -1,0 +1,49 @@
+/* 自 App.css 移出（2026-12-04）：只有 LoginPage、RegisterPage 用到，跟著它延後載入，首頁不必下載。 */
+/* ===== Login Page ===== */
+.login-page {
+  display: flex; align-items: center; justify-content: center;
+  min-height: 100vh; background: var(--bg-primary);
+}
+.login-card {
+  background: var(--bg-card); border-radius: var(--radius-xl); padding: 48px 40px;
+  width: 100%; max-width: 420px; box-shadow: var(--shadow-lg); text-align: center;
+}
+.login-logo { margin-bottom: 16px; }
+.login-logo-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 56px; height: 56px; border-radius: 16px;
+  background: var(--accent-blue); color: white;
+}
+.login-title { font-size: 1.5rem; font-weight: 700; margin-bottom: 4px; }
+.login-subtitle { font-size: 0.85rem; color: var(--text-muted); margin-bottom: 32px; }
+.login-form { text-align: left; }
+.login-field { margin-bottom: 20px; }
+.login-label { display: block; font-size: 0.85rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; }
+.login-input {
+  width: 100%; padding: 12px 16px; border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm); font-size: 0.95rem; color: var(--text-primary);
+  background: var(--bg-card-hover); transition: all var(--transition-normal);
+}
+.login-input:focus { border-color: var(--accent-blue); background: var(--bg-card); box-shadow: 0 0 0 3px rgba(74,124,247,0.1); }
+.login-input::placeholder { color: var(--text-muted); }
+.login-password-wrapper { position: relative; }
+.login-password-wrapper .login-input { padding-right: 44px; }
+.login-eye-btn {
+  position: absolute; right: 12px; top: 50%; transform: translateY(-50%);
+  background: none; color: var(--text-muted); padding: 4px;
+}
+.login-eye-btn:hover { color: var(--text-secondary); }
+.login-error {
+  padding: 10px 14px; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.3);
+  border-radius: var(--radius-sm); color: var(--accent-red); font-size: 0.85rem; margin-bottom: 16px;
+}
+.login-submit-btn {
+  width: 100%; padding: 14px; background: var(--accent-blue); color: white;
+  border: none; border-radius: var(--radius-sm); font-size: 1rem; font-weight: 600;
+  transition: all var(--transition-normal); display: flex; align-items: center;
+  justify-content: center; gap: 8px;
+}
+.login-submit-btn:hover { background: var(--accent-blue-light); box-shadow: 0 4px 12px rgba(74,124,247,0.3); }
+.login-submit-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+.login-footer { margin-top: 24px; font-size: 0.75rem; color: var(--text-muted); text-align: center; }
+.register-field-error { display: block; margin-top: 4px; color: var(--accent-red, #dc2626); font-size: 0.75rem; }

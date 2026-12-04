@@ -1,0 +1,74 @@
+/* 自 App.css 移出（2026-12-04）：只有 ExplorePage 用到，跟著它延後載入，首頁不必下載。 */
+/* ===== Explore Page（roadmap #10 任務 4）===== */
+.explore-content { flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 20px; }
+.explore-intro { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-lg); padding: 20px 24px; }
+.explore-intro h2 { font-size: 1.2rem; margin-bottom: 8px; }
+.explore-intro p { font-size: 0.88rem; color: var(--text-secondary); line-height: 1.7; }
+.explore-favorite { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; font-size: 0.88rem; font-weight: 600; }
+.explore-favorite-categories { display: flex; flex-wrap: wrap; gap: 8px; }
+.explore-favorite-category {
+  padding: 8px 16px; border-radius: var(--radius-sm); border: 1px solid var(--border-color);
+  background: var(--bg-primary); color: var(--text-primary); font-weight: 600; cursor: pointer;
+}
+.explore-favorite-category.active { border-color: var(--accent-blue); background: var(--accent-blue); color: #fff; }
+.explore-favorite-category:disabled { opacity: 0.45; cursor: not-allowed; }
+.explore-favorite-list {
+  list-style: none; margin: 0; padding: 6px; max-width: 520px; max-height: 280px; overflow-y: auto;
+  border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--bg-card);
+}
+.explore-favorite-list button {
+  width: 100%; text-align: left; padding: 8px 10px; border: none; border-radius: 6px;
+  background: none; color: var(--text-primary); font-weight: 500; cursor: pointer;
+}
+.explore-favorite-list button:hover:not(:disabled) { background: var(--bg-secondary, rgba(0, 0, 0, 0.05)); }
+.explore-favorite-list button.active { color: var(--accent-blue); font-weight: 700; }
+.explore-favorite-list button:disabled { color: var(--text-muted); cursor: not-allowed; }
+.explore-mode-switch { display: inline-flex; gap: 4px; padding: 4px; margin-bottom: 12px; border: 1px solid var(--border-color); border-radius: var(--radius-sm); background: var(--bg-primary); }
+.explore-mode-btn { padding: 6px 14px; border: none; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); font-size: 0.85rem; font-weight: 600; cursor: pointer; }
+.explore-mode-btn.active { background: var(--bg-card); color: var(--accent-blue); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+.explore-empty-actions { display: flex; justify-content: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.explore-group { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--radius-lg); padding: 20px 24px; }
+.explore-group h3 { font-size: 1.05rem; margin-bottom: 4px; }
+.explore-group-hint { font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px; }
+.explore-empty { height: auto; padding: 24px 0; font-size: 0.9rem; }
+.explore-shared-terms { margin: 10px 0 0; font-size: 0.8rem; color: var(--text-secondary); line-height: 1.6; }
+.explore-topics-label { margin: 0 0 4px; color: var(--text-primary); font-weight: 600; }
+.explore-topic-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.explore-topic-tags li {
+  min-width: 0;
+  padding: 2px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card-hover);
+  overflow-wrap: anywhere;
+}
+.explore-reason-evidence { margin: 0; overflow-wrap: anywhere; }
+.explore-topic-tags + .explore-reason-evidence { margin-top: 6px; }
+.explore-sections { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.explore-course-title, .explore-section-info {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.explore-course-title:hover { color: var(--accent-blue); }
+.explore-course-title:focus-visible, .explore-section-info:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 3px;
+  border-radius: var(--radius-sm);
+}
+.explore-section-row { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border-color); }
+.explore-section-info { display: grid; gap: 4px; font-size: .8rem; color: var(--text-secondary); }
+.explore-section-info:hover { color: var(--text-primary); }
+.explore-section-fields { display: flex; flex-wrap: wrap; gap: 4px 10px; line-height: 1.5; }
+.explore-section-fields > span { overflow-wrap: anywhere; }

@@ -4,6 +4,7 @@
 
 ## 2026-12-04
 
+- [首頁版面位移歸零、App.css 依頁面拆分](./2026-12-04-dashboard-cls-css-split.md)
 - [首頁只載入最新一份已存課表](./2026-12-04-saved-schedule-latest-only.md)
 
 ## 2026-12-03

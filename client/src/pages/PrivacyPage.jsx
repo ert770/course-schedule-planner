@@ -4,6 +4,7 @@ import { ShieldCheck, Download, Trash2, RotateCcw, ArrowLeft, Info } from 'lucid
 import { privacyAPI } from '../services/api';
 import { useAuth } from '../contexts/useAuth';
 import PreferenceJourneySteps from '../components/Layout/PreferenceJourneySteps';
+import './PrivacyPage.css';
 
 const SERVICE = 'service_processing';
 const PERSONALIZATION = 'personalization_learning';

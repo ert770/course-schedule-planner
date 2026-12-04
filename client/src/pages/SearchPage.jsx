@@ -11,6 +11,7 @@ import { getUserIdentity } from '../utils/userIdentity';
 import { formatCourseGradeLevel } from '../utils/courseGradeLevel';
 
 import TopNav from '../components/Layout/TopNav';
+import './SearchPage.css';
 const GRADE_CLASS_MAP = {
   '1': ['資訊一甲', '資訊一乙', '資訊一丙', '合'],
   '2': ['資訊二甲', '資訊二乙', '資訊二丙', '資訊二丁', '合'],

@@ -57,4 +57,4 @@ demo 帳號已累積 116 份。
 
 ## Commit 與 Push
 
-未 commit，未 push。
+已 commit 並 push 至 `origin backend`。

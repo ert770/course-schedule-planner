@@ -1,0 +1,90 @@
+/* 自 App.css 移出（2026-12-04）：只有 GraduationPage 用到，跟著它延後載入，首頁不必下載。 */
+/* ===== Graduation Page ===== */
+.graduation-page {
+  min-height: 100vh; background: var(--bg-primary); padding: 24px 32px;
+}
+.graduation-content { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 24px; }
+.graduation-left { display: flex; flex-direction: column; gap: 16px; }
+.graduation-right { }
+
+/* Grad Cards */
+.grad-card {
+  background: var(--bg-card); border-radius: var(--radius-lg);
+  padding: 24px; box-shadow: var(--shadow-sm); border: 1px solid var(--border-color);
+}
+.grad-total { }
+.grad-card-label { font-size: 0.85rem; color: var(--text-muted); margin-bottom: 8px; }
+.grad-card-big-number { font-size: 2.5rem; font-weight: 800; }
+.grad-number-main { color: var(--text-primary); }
+.grad-number-divider { color: var(--text-muted); font-weight: 400; }
+.grad-number-total { color: var(--text-muted); }
+.grad-progress-bar {
+  height: 8px; background: #e5e7eb; border-radius: 4px;
+  overflow: hidden; margin-top: 12px;
+}
+.grad-progress-fill {
+  height: 100%; border-radius: 4px; background: var(--accent-blue);
+  transition: width 0.8s ease;
+}
+.grad-history-missing {
+  display: flex; align-items: flex-start; gap: 14px;
+  background: rgba(245, 158, 11, 0.1); border-color: rgba(245, 158, 11, 0.35);
+}
+.grad-history-missing-icon { flex: 0 0 auto; color: #d97706; }
+.grad-history-missing-title { font-size: 1rem; font-weight: 700; margin-bottom: 6px; }
+.grad-history-missing-message {
+  color: var(--text-secondary); font-size: 0.88rem; line-height: 1.6; margin: 0;
+}
+.grad-warnings {
+  display: flex; flex-direction: column; gap: 8px;
+  background: rgba(245, 158, 11, 0.1); border-color: rgba(245, 158, 11, 0.35);
+  padding: 16px 20px;
+}
+.grad-warning-message {
+  display: flex; align-items: center; gap: 8px;
+  color: var(--text-secondary); font-size: 0.88rem; line-height: 1.5; margin: 0;
+}
+.grad-warning-icon { flex: 0 0 auto; color: #d97706; }
+.grad-gaps-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.grad-gap-card { text-align: center; padding: 20px; }
+.grad-gap-label { font-size: 0.82rem; color: var(--text-muted); margin-bottom: 6px; }
+.grad-gap-value { font-size: 2rem; font-weight: 800; }
+.grad-gap-value.red { color: var(--accent-red); }
+.grad-gap-value.green { color: var(--accent-emerald); }
+.grad-gap-unit { font-size: 0.9rem; font-weight: 600; }
+.grad-attribution-list {
+  list-style: none; margin: 10px 0 0; padding: 0;
+  max-height: 220px; overflow-y: auto;
+}
+.grad-attribution-list li {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: baseline;
+  padding: 4px 0; font-size: 0.78rem; border-top: 1px solid var(--border-color);
+}
+.grad-attribution-term { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.grad-attribution-name { overflow-wrap: anywhere; }
+.grad-attribution-source {
+  margin: 8px 0 0; font-size: 0.72rem; color: var(--text-muted); text-align: center;
+}
+
+/* AI Recommendation */
+.grad-ai-card {
+  background: var(--bg-card); border-radius: var(--radius-lg);
+  padding: 24px; box-shadow: var(--shadow-sm); border: 1px solid var(--border-color);
+}
+.grad-ai-title { font-size: 1rem; font-weight: 700; margin-bottom: 16px; }
+.grad-rec-item {
+  padding: 16px; border-radius: var(--radius-md); margin-bottom: 14px;
+  border: 1px solid var(--border-color);
+}
+.grad-rec-item.warning { background: rgba(245, 158, 11, 0.1); border-color: rgba(245, 158, 11, 0.3); }
+@media (max-width: 900px) {
+  .graduation-content { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 900px) {
+  .grad-gaps-grid { grid-template-columns: 1fr 1fr; }
+}
+
+.grad-rec-grid { grid-template-columns: 1fr; }
+.grad-rec-card .tag.grad-rec-fills { background: rgba(16, 185, 129, .12); color: #047857; font-weight: 700; }
+[data-theme="dark"] .grad-progress-bar { background: var(--bg-card-hover) !important; }

@@ -10,6 +10,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { profileAPI } from '../../services/api';
+import './InterestQuestionnaire.css';
 import {
   QUESTION_GROUPS,
   allEffectiveDirections,

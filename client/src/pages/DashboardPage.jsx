@@ -175,6 +175,7 @@ function Dashboard({ user, userIdentity }) {
   const preferenceReadVersion = useRef(0);
   const prefsReady = userIdentity !== null && prefsReadyFor === userIdentity;
   const [tagGroups, setTagGroups] = useState([]);
+  const [tagsLoading, setTagsLoading] = useState(true);
   const [prefsError, setPrefsError] = useState('');
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
@@ -391,7 +392,8 @@ function Dashboard({ user, userIdentity }) {
       .then(data => {
         if (!cancelled) setTagGroups(data.groups || []);
       })
-      .catch(() => { /* 取不到就不顯示偏好面板，不影響課表 */ });
+      .catch(() => { /* 取不到就不顯示偏好面板，不影響課表 */ })
+      .finally(() => { if (!cancelled) setTagsLoading(false); });
 
     return () => { cancelled = true; };
   }, []);
@@ -427,6 +429,10 @@ function Dashboard({ user, userIdentity }) {
   }, [userIdentity, loadSavedPreferences]);
 
   const preferenceControlsDisabled = !prefsReady || isScheduling || scheduleLoading || chatLoading;
+  // 版面位移（CLS）：學分標籤要等 Profile、課表與避開清單要等已存課表載入完才定稿。
+  // 先畫出半成品再變形，會把下方課表往下推（2026-12-04 手機尺寸量到 0.20）。
+  const scheduleReady = !scheduleLoading && !refreshingImportedSchedule;
+  const statsReady = scheduleReady && prefsReady;
   const persistDashboardPreferences = updates => {
     if (preferenceControlsDisabled || chatSendingRef.current || schedulingRef.current) return Promise.resolve(false);
     const version = ++preferenceWriteVersion.current;
@@ -738,7 +744,8 @@ function Dashboard({ user, userIdentity }) {
 
       <div className="dashboard-content">
         {/* Left Sidebar: Preferences */}
-        <aside className="left-sidebar">
+        {/* 窄螢幕時偏好面板在課表下方，載入中先佔住高度，避免標籤出現時把聊天面板往下推（CLS）。 */}
+        <aside className="left-sidebar" aria-busy={tagsLoading}>
           <div className="sidebar-section">
             <h3 className="sidebar-section-title">我的排課偏好</h3>
             {prefsError && (
@@ -781,16 +788,25 @@ function Dashboard({ user, userIdentity }) {
                 flexWrap: 'wrap',
                 alignItems: 'center',
                 gap: '8px',
+                // 標籤載入前先佔住一行高度，出現時才不會把下面的按鈕往下推。
+                minHeight: '34px',
               }}
             >
-              {!refreshingImportedSchedule && <span className="stat-badge course-badge" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
+              {!statsReady && !refreshingImportedSchedule && (
+                // 載入前放同樣寬度的隱形標籤，讓標題列一開始就是最終的排法，不會載入後才換行（CLS）。
+                <span aria-hidden="true" style={{ visibility: 'hidden', display: 'contents' }}>
+                  <span className="stat-badge course-badge" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>📚 10 門課</span>
+                  <span className="stat-badge credit-badge" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>🎓 22 學分｜目標 12～25 ✎</span>
+                </span>
+              )}
+              {statsReady && <span className="stat-badge course-badge" style={{ whiteSpace: 'nowrap', flexShrink: 0 }}>
                 📚 {schedule.length} 門課
               </span>}
-              {!refreshingImportedSchedule && (
+              {statsReady && (
                 <CreditEditor totalCredits={totalCredits} profile={savedProfile}
                   disabled={preferenceControlsDisabled || savingPrefs} onSave={handleCreditSave} />
               )}
-              {!refreshingImportedSchedule && hasNonGraduationCredits && (
+              {statsReady && hasNonGraduationCredits && (
                 <span
                   className="stat-badge credit-badge"
                   title="軍訓國防科技、體育、班級活動依校規不計入畢業學分"
@@ -862,7 +878,7 @@ function Dashboard({ user, userIdentity }) {
 
           </div>
 
-          {((!refreshingImportedSchedule && plans.length > 0) || sessionAvoidances.length > 0 || savedAvoidances.length > 0) && (
+          {!scheduleLoading && ((!refreshingImportedSchedule && plans.length > 0) || sessionAvoidances.length > 0 || savedAvoidances.length > 0) && (
             <div className="schedule-plan-toolbar">
               {!refreshingImportedSchedule && (
                 <PlanSwitcher plans={plans} selectedPlanId={selectedPlanId} recommendedPlanId={recommendedPlanId}
@@ -873,7 +889,9 @@ function Dashboard({ user, userIdentity }) {
             </div>
           )}
 
-          <div className="schedule-wrapper" aria-busy={isScheduling || refreshingImportedSchedule}>
+          {/* 載入完成時換一個新的節點：上方工具列與課表同時出現，既有節點不會被推動。 */}
+          <div key={scheduleReady ? 'ready' : 'loading'} className="schedule-wrapper"
+            aria-busy={isScheduling || refreshingImportedSchedule || scheduleLoading}>
             {!refreshingImportedSchedule && <div id="schedule-grid-container">
               <ScheduleGrid courses={schedule} onCourseClick={handleOpenDetail} onAlternativesClick={setAlternativesFor} />
             </div>}
@@ -957,7 +975,12 @@ function Dashboard({ user, userIdentity }) {
           </div>
 
           <div className="chat-input-area">
-            {(restoredChat?.messages.length > 0 || chatHistory.length > 0) && (
+            {chatHistoryLoading ? (
+              // 還不知道有沒有對話紀錄時先佔住「查看範例」的高度（多數使用者有紀錄），避免載入後輸入框被往上推（CLS）。
+              <div style={{ visibility: 'hidden' }} aria-hidden="true" inert>
+                <AgentExamples schedule={schedule} onPick={pickExample} compact />
+              </div>
+            ) : (restoredChat?.messages.length > 0 || chatHistory.length > 0) && (
               <AgentExamples schedule={schedule} onPick={pickExample} compact />
             )}
             <div className="input-box">
