@@ -807,8 +807,22 @@ function mapUserProfileRow(row) {
   };
 }
 
+// 課程目錄由外部匯入流程寫入，學期內幾乎不變；但先前每次 `getAll('courses')` /
+// `getById('courses')` 都重查整張表（遠端 MySQL 實測 1.4～5 秒），一次排課會查好幾次，
+// 關注清單每門課也各查一次（2026-12-04 實測 8 門共 11 秒）。
+// 這裡快取**原始資料列** 10 分鐘，同時進來的查詢共用同一次請求；每次呼叫仍重新
+// `mapCourseRow` 產生新的物件——排課流程會直接改課程物件（共修、scopeReason 等），
+// 共用同一份物件會讓不同請求互相影響。
+const COURSES_CACHE_TTL_MS = Number(process.env.COURSES_CACHE_TTL_MS) || 10 * 60 * 1000;
+const getCachedMysqlCourseRows = createTtlCache(fetchMysqlCourseRowsUncached, COURSES_CACHE_TTL_MS);
+
 async function getMysqlCourses() {
-  const rows = await queryRows(`
+  const rows = await getCachedMysqlCourseRows();
+  return rows.map(mapCourseRow);
+}
+
+async function fetchMysqlCourseRowsUncached() {
+  return queryRows(`
     SELECT
       cs.\`section_id\`,
       c.\`course_id\`,
@@ -844,7 +858,6 @@ async function getMysqlCourses() {
       ON BINARY c.\`course_id\` = BINARY cs.\`course_id\`
     ORDER BY cs.\`year\` DESC, cs.\`semester\`, c.\`course_id\`, cs.\`section_id\`
   `);
-  return rows.map(mapCourseRow);
 }
 
 // 預設 60 秒。評價資料由外部爬蟲流程寫入，非本應用程式的寫入路徑，
@@ -1193,6 +1206,12 @@ export async function getAll(collection) {
 }
 
 export async function getById(collection, id) {
+  // 課程只轉換找到的那一列，不必每次把整張課程表都 mapCourseRow 一遍。
+  if (collection === 'courses' && usesMysql(collection)) {
+    assertMysqlAvailable(collection);
+    const row = (await getCachedMysqlCourseRows()).find(item => sameId(normalizeId(item.section_id), id));
+    return row ? mapCourseRow(row) : null;
+  }
   const data = await readCollectionBySource(collection);
   return data.find(item => sameId(item.id, id)) || null;
 }

@@ -263,10 +263,7 @@ export default function InterestQuestionnaire({ scope, savedSelections = [], sav
                 })}
               </div>
             )}
-            {/* 太常見的標籤（Python 等，too_common）不開放勾選（2026-11-23 使用者決定，ADR-032）。 */}
-            <p className="interest-quiz-note" id="interest-quiz-common-topics">
-              Python 這類很常見的工具或技能不在主題選項裡。想排的話，排課時直接跟 AI 助理說，例如「這次想排 Python 的課」。
-            </p>
+            {/* 太常見的標籤（Python 等，too_common）仍不開放勾選（ADR-032）；頁面說明依使用者要求移除（2026-12-04）。 */}
             <div className="interest-quiz-actions">
               <button type="button" className="course-card-action" disabled={loading} onClick={previousDirection}>上一題</button>
               {error && !card.data && <button type="button" className="course-card-action"

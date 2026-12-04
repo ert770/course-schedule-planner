@@ -212,7 +212,7 @@ Agent 完全不需要、也不能夠自己提供評價分數。
 
 System prompt 的「目前使用者偏好」以「課程主題（課程主題問答勾選）」列出勾選的主題名稱，取代原本的「興趣關鍵字」。
 
-「Python」這類太常見的標籤（too_common）不在問答選項裡，也不能長期保存（2026-11-23 使用者決定）。使用者想排時，Agent 把它帶進這一次 `run_csp_scheduler` 的 `interests`；想長期保存時，Agent 說明問答沒有這類選項，請使用者每次排課時直接說。問答細項頁也有同一句說明（`#interest-quiz-common-topics`）。
+「Python」這類太常見的標籤（too_common）不在問答選項裡，也不能長期保存（2026-11-23 使用者決定）。使用者想排時，Agent 把它帶進這一次 `run_csp_scheduler` 的 `interests`；想長期保存時，Agent 說明問答沒有這類選項，請使用者每次排課時直接說。問答細項頁原本也有同一句說明，2026-12-04 依使用者要求移除，頁面上不再提示。
 
 `preferEasyCourses` 與 `preferChallengingCourses` 方向相反，**不得同時帶入 `true`**。
 使用者若話裡同時提到兩者（例如「我想要涼一點但也想挑戰自己」），Agent 應先向使用者

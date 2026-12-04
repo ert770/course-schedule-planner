@@ -231,6 +231,19 @@ export function ScheduleProvider({ children }) {
     const account = accountGenerationRef.current;
     return () => id === latestGenerationRequest.current && account === accountGenerationRef.current;
   }, []);
+  // 進行中的排課請求數。放在 context 而不是首頁：排課中切到別頁再切回來，
+  // 首頁重新掛載後仍要顯示「排課中…」並停用按鈕，否則看起來排完了、還能再按一次（2026-12-04）。
+  const generatingRef = useRef(0);
+  const [generatingCount, setGeneratingCount] = useState(0);
+  const trackScheduleGeneration = useCallback(promise => {
+    generatingRef.current += 1;
+    setGeneratingCount(count => count + 1);
+    return Promise.resolve(promise).finally(() => {
+      generatingRef.current -= 1;
+      setGeneratingCount(count => count - 1);
+    });
+  }, []);
+  const isScheduleGenerating = useCallback(() => generatingRef.current > 0, []);
   // 目前畫面上這份課表來自哪一次推薦。從 saved_schedules 載回時為 null——
   // 那份課表確實不屬於任何一次推薦曝光，不偽造關聯。
   const recommendationRef = useRef(null);
@@ -961,6 +974,9 @@ export function ScheduleProvider({ children }) {
     applyGeneratedSchedule,
     saveFirstSchedule,
     beginScheduleGeneration,
+    trackScheduleGeneration,
+    isScheduleGenerating,
+    scheduleGenerating: generatingCount > 0,
     clearGeneratedSchedule,
     // 本次規劃的避開清單
     sessionAvoidances,
@@ -991,7 +1007,7 @@ export function ScheduleProvider({ children }) {
     selectPlan,
   }), [
     acceptRecommendation, activePlan, addCourse, applyCourseSwap, applyGeneratedSchedule, applyResolvedAvoidances,
-    beginScheduleGeneration, buildAvoidanceConstraints, buildPlanningContext, captureScheduleState, clearSessionAvoidances, userAddedCourseIds,
+    beginScheduleGeneration, trackScheduleGeneration, isScheduleGenerating, generatingCount, buildAvoidanceConstraints, buildPlanningContext, captureScheduleState, clearSessionAvoidances, userAddedCourseIds,
     hasSavedSchedule, loading, logCourseViewed,
     logScheduleRegenerated, personalizationEnabled, planDiversity, plans,
     clearGeneratedSchedule, removeCourse, restoreAvoidedCourse, savedAvoidances, schedule, scheduleSaveError, sessionAvoidances,
