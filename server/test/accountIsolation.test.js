@@ -118,6 +118,34 @@ describe('AC 帳號隔離：兩個真帳號經 HTTP + cookie', () => {
     assert.equal(staleAccountRequest.status, 403);
   });
 
+  test('AC1b ?latest=1 只回登入者最新的一份課表，不帶參數仍回全部', async () => {
+    const cookieA = await loginAs(ACCOUNT_A);
+    const cookieB = await loginAs(ACCOUNT_B);
+    const save = (cookie, name, sectionId) => fetch(`${baseUrl}/schedule/save`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie },
+      body: JSON.stringify({ name, schedule: [{ id: sectionId, sectionId, credits: 3 }], totalCredits: 3 }),
+    });
+    assert.equal((await save(cookieA, 'A 舊版', 1)).status, 200);
+    assert.equal((await save(cookieA, 'A 新版', 2)).status, 200);
+    const emptyB = await (await fetch(`${baseUrl}/schedule/saved?latest=1`, { headers: { Cookie: cookieB } })).json();
+    assert.deepEqual(emptyB.schedules, [], '沒存過課表時回空陣列');
+    assert.equal((await save(cookieB, 'B 最新', 3)).status, 200);
+
+    const latestA = await fetch(
+      `${baseUrl}/schedule/saved?userId=${encodeURIComponent(ACCOUNT_A.studentId)}&latest=1`,
+      { headers: { Cookie: cookieA } }
+    );
+    assert.equal(latestA.status, 200);
+    assert.equal(latestA.headers.get('cache-control'), 'private, no-store');
+    const latestBody = await latestA.json();
+    assert.equal(latestBody.schedules.length, 1);
+    assert.equal(latestBody.schedules[0].name, 'A 新版', '同帳號取最新一份，不可拿到別人較新的課表');
+
+    const allA = await (await fetch(`${baseUrl}/schedule/saved`, { headers: { Cookie: cookieA } })).json();
+    assert.deepEqual(allA.schedules.map(item => item.name), ['A 舊版', 'A 新版']);
+  });
+
   test('AC2 存課表時冒充另一個學號會被 403 擋下，不會寫到任一方', async () => {
     const cookieA = await loginAs(ACCOUNT_A);
     const response = await fetch(`${baseUrl}/schedule/save`, {

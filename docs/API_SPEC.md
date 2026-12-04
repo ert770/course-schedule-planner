@@ -1467,6 +1467,10 @@ Constraint Schema（Roadmap #21）」與「共同必修（Co-requisite，Roadmap
 ### `GET /api/schedule/saved`
 
 只回傳登入帳號的已存課表。可附 `?userId=學號` 核對前端身分，與 session 不符時回傳 `403`。
+加 `?latest=1` 時只回傳最新一份（`created_at` 新者優先，同時間取 `schedule_id` 大者），格式仍是
+`{ "schedules": [最新一份] }`，沒有已存課表時為空陣列。每次保存都會新增一筆，不帶參數會回傳全部歷史版本；
+首頁載入只用最新一份，因此改帶 `latest=1`（2026-12-04，demo 帳號由約 3.4 MB 降為單份大小）。
+資料匯出（`GET /api/privacy/export`）仍取全部。
 成功回應帶 `Cache-Control: private, no-store`。
 
 ### `GET /api/schedule/alternatives?sectionId=<id>&current=<id,id,...>`

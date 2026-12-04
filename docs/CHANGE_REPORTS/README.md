@@ -2,6 +2,10 @@
 
 本清單依變更報告新增時間排序，從新到舊排列。
 
+## 2026-12-04
+
+- [首頁只載入最新一份已存課表](./2026-12-04-saved-schedule-latest-only.md)
+
 ## 2026-12-03
 
 - [Lighthouse 開頁優化](./2026-12-03-lighthouse-page-load.md)
