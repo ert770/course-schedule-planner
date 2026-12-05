@@ -97,7 +97,8 @@ function Dashboard({ user, userIdentity }) {
   const [localMyFcuImport, setLocalMyFcuImport] = useState(false);
   const [localMyFcuError, setLocalMyFcuError] = useState('');
   useEffect(() => {
-    if (!import.meta.env.DEV || !userIdentity) return undefined;
+    // 依後端是否開啟本機 MyFCU 決定要不要顯示同步入口，不看前端是不是開發模式（2026-12-05）。
+    if (!userIdentity) return undefined;
     let active = true;
     controlledBrowserAPI.config().then(config => {
       if (!active) return;
@@ -846,14 +847,14 @@ function Dashboard({ user, userIdentity }) {
                 minWidth: 0,
               }}
             >
-              {/* MyFCU 歷史修課：列表入口與本機同步（開發模式）。 */}
+              {/* MyFCU 歷史修課：列表入口與本機同步（後端開啟本機 MyFCU 時顯示）。 */}
               <Link className="action-btn secondary history-entry" to="/course-history">歷史修課紀錄</Link>
-              {import.meta.env.DEV && (user?.controlledBrowserMock === true || localMyFcuPreview) ? (
+              {((import.meta.env.DEV && user?.controlledBrowserMock === true) || localMyFcuPreview) ? (
                 <Link className="action-btn secondary" to="/history-import-mock">
                   {localMyFcuImport ? '同步 MyFCU 修課紀錄' : localMyFcuPreview ? 'MyFCU 本機預覽' : '同步 MyFCU 修課紀錄（本機測試）'}
                 </Link>
               ) : null}
-              {import.meta.env.DEV && localMyFcuError && <span role="status">本機同步設定查詢失敗：{localMyFcuError}</span>}
+              {localMyFcuError && <span role="status">本機同步設定查詢失敗：{localMyFcuError}</span>}
               {/* 固定不壓縮、不換行 */}
               {!refreshingImportedSchedule && <div style={{ flexShrink: 0, whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center' }}>
                 <ExportDropdown schedule={schedule} gridElementId="schedule-grid-container" />

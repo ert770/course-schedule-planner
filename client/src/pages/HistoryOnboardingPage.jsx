@@ -25,13 +25,12 @@ export default function HistoryOnboardingPage() {
         return;
       }
 
-      if (import.meta.env.DEV) {
-        const config = await controlledBrowserAPI.config().catch(() => null);
-        if (!current) return;
-        if (config?.mode === 'local' && (config.sessionImport || config.localSelfAttested)) {
-          navigate('/onboarding/myfcu', { replace: true });
-          return;
-        }
+      // 後端開了本機 MyFCU 匯入才帶去匯入頁；打包版也適用，不看前端模式（2026-12-05）。
+      const config = await controlledBrowserAPI.config().catch(() => null);
+      if (!current) return;
+      if (config?.mode === 'local' && (config.sessionImport || config.localSelfAttested)) {
+        navigate('/onboarding/myfcu', { replace: true });
+        return;
       }
       if (current) setNotice('這個環境尚未開放 MyFCU 匯入。你可以先設定偏好。');
     }

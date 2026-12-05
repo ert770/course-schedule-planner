@@ -11,7 +11,8 @@ import { getUserIdentity } from './utils/userIdentity';
 import { getInterestExplorationState } from './services/interestExplorationState';
 
 const LoginPage = lazy(() => import('./pages/LoginPage'));
-const ControlledHistoryMockPage = import.meta.env.DEV ? lazy(() => import('./pages/ControlledHistoryMockPage')) : null;
+// MyFCU 同步頁：打包版也要能用（2026-12-05）。頁面自己向後端確認模式，後端沒開這個功能時顯示不可用。
+const ControlledHistoryMockPage = lazy(() => import('./pages/ControlledHistoryMockPage'));
 const RegisterPage = lazy(() => import('./pages/RegisterPage'));
 const CourseHistoryImportPage = lazy(() => import('./pages/CourseHistoryImportPage'));
 const CourseHistoryPage = lazy(() => import('./pages/CourseHistoryPage'));
@@ -58,7 +59,7 @@ function AppRoutes() {
 
   return (
     <Routes>
-      {import.meta.env.DEV && <Route path="/history-import-mock" element={<ProtectedRoute><ControlledHistoryMockPage /></ProtectedRoute>} />}
+      <Route path="/history-import-mock" element={<ProtectedRoute><ControlledHistoryMockPage /></ProtectedRoute>} />
       <Route path="/history-import" element={<ProtectedRoute><CourseHistoryImportPage /></ProtectedRoute>} />
       <Route path="/course-history" element={<ProtectedRoute><CourseHistoryPage /></ProtectedRoute>} />
       <Route path="/register" element={isLoggedIn ? <Navigate to="/" replace /> : <RegisterPage />} />
@@ -88,9 +89,7 @@ function AppRoutes() {
           </ProtectedRoute>
         }
       />
-      {import.meta.env.DEV && (
-        <Route path="/onboarding/myfcu" element={<ProtectedRoute><ControlledHistoryMockPage onboarding /></ProtectedRoute>} />
-      )}
+      <Route path="/onboarding/myfcu" element={<ProtectedRoute><ControlledHistoryMockPage onboarding /></ProtectedRoute>} />
       <Route path="/onboarding/schedule" element={<ProtectedRoute><FirstSchedulePage /></ProtectedRoute>} />
       <Route
         path="/setup"

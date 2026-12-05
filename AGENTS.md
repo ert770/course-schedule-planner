@@ -35,6 +35,12 @@ npm run install:all
 npm run dev
 ```
 
+Demo（打包版，一個網址 `http://localhost:27151`，含本機 MyFCU 匯入；見 README）：
+
+```bash
+npm start
+```
+
 只啟動前端：
 
 ```bash

@@ -26,7 +26,12 @@ export function localOnly(req, res, next) {
   const host = (req.get('host') || '').split(':')[0];
   if (!['localhost', '127.0.0.1'].includes(host)) return res.sendStatus(403);
   const origin = req.get('origin');
-  if (origin && !/^https?:\/\/(localhost|127\.0\.0\.1):(3001|5173)$/.test(origin)) return res.sendStatus(403);
+  // 除了開發用的 3001／5173，也接受 CLIENT_ORIGIN（`npm start` 由後端直接提供網頁，來源是後端自己的 port，
+  // 2026-12-05）；但 CLIENT_ORIGIN 也必須是本機，不放寬「只接受本機」的限制。
+  const configuredOrigin = process.env.CLIENT_ORIGIN;
+  const configuredLocal = Boolean(configuredOrigin) && /^https?:\/\/(localhost|127\.0\.0\.1):\d+$/.test(configuredOrigin);
+  if (origin && !/^https?:\/\/(localhost|127\.0\.0\.1):(3001|5173)$/.test(origin)
+    && !(configuredLocal && origin === configuredOrigin)) return res.sendStatus(403);
   if (local && !['GET','HEAD'].includes(req.method) && (!origin || origin !== (process.env.CLIENT_ORIGIN || 'http://localhost:5173'))) return res.sendStatus(403);
   if (req.get('sec-fetch-site') === 'cross-site') return res.sendStatus(403);
   res.set('Cache-Control', 'no-store');
