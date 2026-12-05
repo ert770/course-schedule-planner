@@ -14,7 +14,11 @@ async function request(endpoint, options = {}) {
   try {
     const res = await fetch(url, config);
     if (!res.ok) {
-      const err = await res.json().catch(() => ({ error: 'Unknown error' }));
+      // 回應不是 JSON 通常代表沒有真正碰到後端（例如開發模式的轉址連不上後端，回 500／502）。
+      // 先前一律顯示「Unknown error」，看不出原因（2026-12-05）。
+      const err = await res.json().catch(() => ({
+        error: res.status >= 500 ? '伺服器沒有回應，請確認後端已啟動。' : `HTTP ${res.status}`,
+      }));
       if (res.status === 401 && !noAuthRedirect && endpoint !== '/auth/login' && endpoint !== '/auth/me') {
         localStorage.removeItem('fcu_user');
         if (window.location.pathname !== '/login') window.location.assign('/login');

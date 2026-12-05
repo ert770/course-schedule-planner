@@ -2,6 +2,11 @@
 
 本清單依變更報告新增時間排序，從新到舊排列。
 
+## 2026-12-05
+
+- [Agent 工具全面修正：查課範圍與欄位、評價、涼課、假設句、核對備用回答](./2026-12-05-agent-tool-scope-edge-cases.md)
+- [一行指令、一個網址啟動 demo（打包版含 MyFCU 匯入）](./2026-12-05-single-port-demo-start.md)
+
 ## 2026-12-04
 
 - [課程主題文案預先產生、啟動預熱、Profile 只查一人、方案重新整理後保留](./2026-12-04-precomputed-copy-warmup-plan-restore.md)

@@ -25,6 +25,7 @@ import { assertPrivacyConfigured } from './services/privacyService.js';
 import { assertInterestConfig, resolveCfInterestMode } from './skills/interestAlphas.js';
 import { startCourseNeighborSchedule } from './services/courseNeighborService.js';
 import { startCacheWarmup } from './services/cacheWarmupService.js';
+import { mountClientBuild, resolveClientDistDir } from './clientBuild.js';
 import { getHighsRuntime } from './skills/optimization/highsRuntime.js';
 import { setSchedulingHighsRuntime } from './skills/scheduler.js';
 
@@ -70,6 +71,9 @@ app.use('/api/course-history', courseHistoryRoutes);
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
+
+// 打包好的前端（`npm start` 先 build）。必須在所有 `/api` 路由之後，見 clientBuild.js。
+const clientServed = mountClientBuild(app, resolveClientDistDir(process.env, __dirname));
 
 export function resolveControlledBrowserListenHost(env) {
   return env.NODE_ENV !== 'production' && (env.CONTROLLED_BROWSER_MOCK === 'true' || env.CONTROLLED_BROWSER_REAL_TEST === 'true' || env.LOCAL_MYFCU_PREVIEW === 'true') ? '127.0.0.1' : undefined;
@@ -117,6 +121,8 @@ export async function startServer(port = PORT) {
     console.log(`\n🚀 課表規劃推薦系統後端已啟動`);
     console.log(`   http://localhost:${port}`);
     console.log(`   API: http://localhost:${port}/api\n`);
+    if (clientServed) console.log(`   網頁（打包版）: http://localhost:${port}
+`);
   });
 }
 

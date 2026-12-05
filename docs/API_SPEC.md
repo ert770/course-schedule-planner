@@ -214,6 +214,12 @@ Body 必須帶前一步的 `requestId`、`token` 與固定 `confirmationPhrase: 
 
 ## Health
 
+### 找不到的 API 與打包版網頁（2026-12-05）
+
+- `/api` 底下不存在的路徑回 `404` 與 `{ "error": "找不到這個 API" }`（JSON，不回網頁）。
+- `client/dist` 存在時（`npm start` 會先打包），後端同時提供網頁：`/assets/*` 帶長快取，其餘不是 `/api` 開頭的 `GET` 一律回 `index.html`（前端路由重新整理不會 404）。見 `server/src/clientBuild.js`。
+- 本機 MyFCU 路由（`/api/controlled-browser`）除了開發用的 3001／5173，也接受等於 `CLIENT_ORIGIN` 的來源；`CLIENT_ORIGIN` 必須是 `localhost` 或 `127.0.0.1`，否則不放行。
+
 ### `GET /api/health`
 
 Response:

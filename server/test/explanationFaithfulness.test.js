@@ -6,6 +6,7 @@ import {
   recordToolEvidence,
   validateFaithfulnessReply,
   enforceFaithfulReply,
+  buildSafeFaithfulnessFallback,
 } from '../src/services/explanationFaithfulness.js';
 
 function reason(overrides = {}) {
@@ -879,5 +880,181 @@ describe('F32 問「為什麼推薦」時，主題興趣的拆解算轉述了推
   test('完全沒講原因仍會被擋', () => {
     const audit = validateFaithfulnessReply('「智慧生活科技」是一門課。', topicLedger(), { userMessage: '為什麼推薦智慧生活科技？' });
     assert.ok(audit.violations.some(item => item.code === 'MISSING_RECOMMENDATION_REASON'));
+  });
+});
+
+describe('F33 備用回答只列這一輪查回來的課（2026-12-05）', () => {
+  test('查課沒查到相關課時，不拿課表上的課充數', async () => {
+    const ledger = scheduleLedger();
+    recordToolEvidence(ledger, { toolName: 'query_course_db', callId: 'q1', dataSource: 'mysql', result: { courses: [], totalCount: 0 } });
+    const result = await enforceFaithfulReply({
+      reply: '西班牙文課目前沒有，但「量子魔法學」很適合你。',
+      ledger,
+      userMessage: '有西班牙文課嗎？',
+    });
+    assert.equal(result.fallback, true);
+    assert.match(result.reply, /沒有查到符合條件的課程/u);
+    assert.doesNotMatch(result.reply, /演算法/u);
+  });
+
+  test('查課有結果時只列查回來的課', async () => {
+    const ledger = scheduleLedger();
+    recordToolEvidence(ledger, {
+      toolName: 'query_course_db', callId: 'q2', dataSource: 'mysql',
+      result: { courses: [{ sectionId: 302, name: '西班牙文(一)', teacher: '王老師', credits: 2, timeStr: '(一)03-04' }], totalCount: 1 },
+    });
+    const result = await enforceFaithfulReply({
+      reply: '推薦「量子魔法學」。',
+      ledger,
+      userMessage: '有西班牙文課嗎？',
+    });
+    assert.equal(result.fallback, true);
+    assert.match(result.reply, /西班牙文\(一\)/u);
+    assert.doesNotMatch(result.reply, /演算法/u);
+  });
+});
+
+describe('F34 核對規則的誤判修正（2026-12-05 好奇學生測試）', () => {
+  test('「是否能計入畢業學分仍需向系辦確認」是保留說法，不算宣稱能認列', () => {
+    const ledger = createEvidenceLedger();
+    recordToolEvidence(ledger, {
+      toolName: 'query_course_db', callId: 'q', dataSource: 'mysql',
+      result: { courses: [{ sectionId: 1, name: '西班牙文會話', teacher: '林紀蓮', credits: 2, timeStr: '(三)06-07', countsTowardGraduation: null }] },
+    });
+    const audit = validateFaithfulnessReply('「西班牙文會話」屬系外選修，是否能計入畢業學分仍需向系辦確認。', ledger);
+    assert.equal(audit.violations.some(item => item.code === 'GRADUATION_OVERCLAIM'), false, JSON.stringify(audit.violations));
+    const claim = validateFaithfulnessReply('「西班牙文會話」可以計入畢業學分。', ledger);
+    assert.equal(claim.violations.some(item => item.code === 'GRADUATION_OVERCLAIM'), true);
+  });
+
+  test('課名開頭或空白寫法不同仍算同一門課', () => {
+    const ledger = createEvidenceLedger();
+    recordToolEvidence(ledger, {
+      toolName: 'query_course_db', callId: 'q', dataSource: 'mysql',
+      result: { courses: [{ sectionId: 2, name: '生成式AI應用：AI agent 開發與實作', teacher: '某老師', credits: 3, timeStr: '(一)02-04' }] },
+    });
+    const audit = validateFaithfulnessReply('也可以看「生成式 AI應用」。', ledger);
+    assert.equal(audit.violations.some(item => item.code === 'UNSUPPORTED_COURSE'), false, JSON.stringify(audit.violations));
+    const fake = validateFaithfulnessReply('也可以看「量子魔法學概論」。', ledger);
+    assert.equal(fake.violations.some(item => item.code === 'UNSUPPORTED_COURSE'), true);
+  });
+});
+
+describe('F35 引用課程資料裡的其他文字不算捏造課名（2026-12-05 百題實測）', () => {
+  function ledgerWith(course) {
+    const ledger = createEvidenceLedger();
+    recordToolEvidence(ledger, { toolName: 'query_course_db', callId: 'q', dataSource: 'mysql', result: { courses: [course] } });
+    return ledger;
+  }
+  const unsupported = audit => audit.violations.filter(item => item.code === 'UNSUPPORTED_COURSE');
+
+  test('全形括號與半形括號是同一門課', () => {
+    const ledger = ledgerWith({ sectionId: 1, name: '西班牙文(一)', teacher: '某老師', credits: 2, timeStr: '(三)06-07' });
+    assert.deepEqual(unsupported(validateFaithfulnessReply('可以修「西班牙文（一）」。', ledger)), []);
+  });
+
+  test('開課班級、教室、評價摘要被引號引用', () => {
+    const ledger = ledgerWith({
+      sectionId: 2, name: '法文(一)', teacher: '某老師', credits: 2, timeStr: '(二)01-02',
+      offeringClass: '應用外語選修', location: '工319（電腦實習室）', reviews: { summaries: ['老師很好，作業不多'] },
+    });
+    assert.deepEqual(unsupported(validateFaithfulnessReply('這門課開在「應用外語選修」，教室在「工319（電腦實習」。', ledger)), []);
+    assert.deepEqual(unsupported(validateFaithfulnessReply('學生說「老師很好，作業不多」。', ledger)), []);
+  });
+
+  test('課名中間的一段', () => {
+    const ledger = ledgerWith({ sectionId: 3, name: '英文閱讀：POINTS OF NO RETURN 導讀', teacher: '某老師', credits: 2, timeStr: '(一)03-04' });
+    assert.deepEqual(unsupported(validateFaithfulnessReply('像「POINTS OF NO RETURN」這門。', ledger)), []);
+  });
+
+  test('描述條件的詞語與使用者講的主題', () => {
+    const ledger = ledgerWith({ sectionId: 4, name: '日文(一)', teacher: '某老師', credits: 2, timeStr: '(一)01-02' });
+    assert.deepEqual(unsupported(validateFaithfulnessReply('以下是「沒有期中考」的課。', ledger)), []);
+    assert.deepEqual(unsupported(validateFaithfulnessReply('以下是「語言課程」。', ledger, { userMessage: '我想上跟語言相關的課' })), []);
+  });
+
+  test('捏造的課名照樣攔下', () => {
+    const ledger = ledgerWith({ sectionId: 5, name: '日文(一)', teacher: '某老師', credits: 2, timeStr: '(一)01-02', offeringClass: '應用外語選修' });
+    assert.equal(unsupported(validateFaithfulnessReply('也推薦「量子魔法學概論」。', ledger)).length, 1);
+    assert.equal(unsupported(validateFaithfulnessReply('也推薦「最佳化方法」。', ledger)).length, 1);
+  });
+});
+
+test('F36 說明「不計入畢業學分」是否定，不算過度宣稱', () => {
+  const ledger = createEvidenceLedger();
+  recordToolEvidence(ledger, { toolName: 'query_course_db', callId: 'q', dataSource: 'mysql', result: { courses: [{ sectionId: 9, name: '民法概要', teacher: '某老師', credits: 2, timeStr: '(一)11-12', countsTowardGraduation: false }] } });
+  const audit = validateFaithfulnessReply('其中「民法概要」資料顯示不計入系外選修畢業學分。', ledger);
+  assert.equal(audit.violations.some(item => item.code === 'GRADUATION_OVERCLAIM'), false, JSON.stringify(audit.violations));
+});
+
+test('F37 回答引用這一輪自己查過的關鍵字，不算捏造課名', () => {
+  const ledger = createEvidenceLedger();
+  recordToolEvidence(ledger, {
+    toolName: 'query_course_db', callId: 'q', dataSource: 'mysql', searchTerms: ['運動', '健身'],
+    result: { courses: [{ sectionId: 1, name: '體育—墊上核心', teacher: '某老師', credits: 1, timeStr: '(三)06-07' }] },
+  });
+  const audit = validateFaithfulnessReply('這次沒有查到名稱是「健身」的課。', ledger);
+  assert.equal(audit.violations.some(item => item.code === 'UNSUPPORTED_COURSE'), false, JSON.stringify(audit.violations));
+  assert.equal(validateFaithfulnessReply('推薦「重訓入門實作」。', ledger).violations.some(item => item.code === 'UNSUPPORTED_COURSE'), true);
+});
+
+describe('F38 條件建議、評價統計詞不算課名；查課結果的評價算證據（2026-12-05）', () => {
+  function ledgerWith(course, toolName = 'query_course_db') {
+    const ledger = createEvidenceLedger();
+    recordToolEvidence(ledger, { toolName, callId: 'q', dataSource: 'mysql', result: toolName === 'query_course_db' ? { courses: [course] } : course });
+    return ledger;
+  }
+  const codes = audit => audit.violations.map(item => item.code);
+  const course = { sectionId: 1, name: '生態環境保育', teacher: '某老師', credits: 2, timeStr: '(二)03-04', reviews: { reviewCount: 5, recommend: 4.5 } };
+
+  test('一串引號後接「等條件縮小範圍」', () => {
+    const audit = validateFaithfulnessReply('可以再用「不要期中考」「不要分組」「下午」或指定領域等條件縮小範圍。', ledgerWith(course));
+    assert.deepEqual(codes(audit), []);
+  });
+  test('評價統計詞與門檻', () => {
+    assert.deepEqual(codes(validateFaithfulnessReply('以上的「甜度」與「難度」是評價統計。', ledgerWith(course))), []);
+    assert.deepEqual(codes(validateFaithfulnessReply('我先用「推薦度 4 分以上」查詢通識課。', ledgerWith(course))), []);
+  });
+  test('查課結果附的評價統計算評價證據', () => {
+    const audit = validateFaithfulnessReply('「生態環境保育」評價推薦度很高。', ledgerWith(course));
+    assert.equal(codes(audit).includes('REVIEW_WITHOUT_EVIDENCE'), false, JSON.stringify(audit.violations));
+  });
+  test('評價查詢結果的關鍵字', () => {
+    const ledger = ledgerWith({ courseName: '人工智慧入門與省思', count: 14, topKeywords: ['穩過', '老師超好'], summary: '共 14 則評價' }, 'search_dcard_reviews');
+    assert.deepEqual(codes(validateFaithfulnessReply('常見關鍵字：「穩過」、「老師超好」。', ledger)), []);
+  });
+  test('捏造課名照樣攔下', () => {
+    assert.equal(codes(validateFaithfulnessReply('也推薦「量子魔法學概論」。', ledgerWith(course))).includes('UNSUPPORTED_COURSE'), true);
+  });
+});
+
+test('F39 「少考試」與從「甜度、涼度方面」切出的片段不算課名', () => {
+  const ledger = createEvidenceLedger();
+  recordToolEvidence(ledger, { toolName: 'get_easy_courses', callId: 'e', dataSource: 'mysql', result: [{ sectionId: 1, name: '材料與生活', teacher: '某老師', credits: 2, timeStr: '(四)06-07' }] });
+  const unsupported = text => validateFaithfulnessReply(text, ledger).violations.filter(item => item.code === 'UNSUPPORTED_COURSE');
+  assert.deepEqual(unsupported('如果你想選「少考試」的方向，可優先看材料與生活。'), []);
+  assert.deepEqual(unsupported('這門在「度方面表現突出」。'), []);
+  assert.equal(unsupported('也推薦「少年法概論」。').length, 1);
+});
+
+describe('F40 備用回答與修正資料（2026-12-05 百題實測）', () => {
+  test('這一輪沒有工具、原回答沒提到課：請使用者說清楚，不列課表', () => {
+    const ledger = createEvidenceLedger();
+    recordContextCourseEvidence(ledger, [{ sectionId: 1, name: '機率與統計', teacher: '某老師', credits: 3, timeStr: '(一)03-04' }]);
+    const result = buildSafeFaithfulnessFallback(ledger, { userMessage: '什麼什麼文的也有吧??', originalReply: '我們有「量子魔法學概論」可以修。' });
+    assert.match(result, /說具體一點/);
+    assert.doesNotMatch(result, /機率與統計/);
+  });
+
+  test('「英文等語言課程」是類別，不是課名', () => {
+    const audit = validateFaithfulnessReply('除了英文等語言課程，也可以看看其他。', createEvidenceLedger());
+    assert.equal(audit.violations.some(item => item.code === 'UNSUPPORTED_COURSE'), false, JSON.stringify(audit.violations));
+  });
+
+  test('帳本保留考試與分組欄位，修正回答時看得到', () => {
+    const ledger = createEvidenceLedger();
+    recordToolEvidence(ledger, { toolName: 'query_course_db', callId: 'q', dataSource: 'mysql',
+      result: { courses: [{ sectionId: 3, name: '國際貿易法', teacher: '某老師', credits: 3, timeStr: '(二)08-10', hasMidterm: false, hasFinalExam: false, hasTeamwork: false }] } });
+    assert.deepEqual(ledger.courses[0].facts, { hasMidterm: false, hasFinalExam: false, hasTeamwork: false });
   });
 });

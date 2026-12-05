@@ -4,6 +4,7 @@
   "private": true,
   "description": "個人化課表規劃推薦系統",
   "scripts": {
+    "start": "npm run build && set PORT=27151&& set CLIENT_ORIGIN=http://localhost:27151&& powershell.exe -NoProfile -File server/scripts/startLocalMyFcuPreview.ps1 -SessionImport",
     "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\"",
     "dev:client": "cd client && npm run dev",
     "dev:server": "cd server && npm run dev",

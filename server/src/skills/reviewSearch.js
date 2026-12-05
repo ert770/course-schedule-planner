@@ -1,3 +1,4 @@
+import { filterCategorizedCourses } from './courseQuery.js';
 import { getAll } from '../db/database.js';
 import {
   getReviewWeight,
@@ -65,9 +66,14 @@ export function rankEasyCourses(courses, reviews, limit = 10) {
     .slice(0, Number(limit) || 10);
 }
 
-export async function getEasyCourses(limit = 10) {
+// scope 有值時只排這位學生能修的課（排課候選池中可修的班次；2026-12-05 使用者要求排除不能修的課）。
+export async function getEasyCourses(limit = 10, { scope = null } = {}) {
   const [courses, reviews] = await Promise.all([getAll('courses'), getAll('reviews')]);
-  return rankEasyCourses(courses, reviews, limit);
+  const pool = scope
+    ? filterCategorizedCourses(courses, {}, scope, { includeGeneralEducation: true, schedulingPool: true })
+      .filter(course => course.eligibility !== 'ineligible')
+    : courses;
+  return rankEasyCourses(pool, reviews, limit);
 }
 
 export async function getSentimentSummary(courseId) {

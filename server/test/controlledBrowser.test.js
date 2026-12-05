@@ -66,6 +66,18 @@ test('local guard denies production, non-loopback and untrusted origins', async 
     assert.equal(check({host:'other.test'}).status,403);
     assert.equal(check({origin:'https://other.test'}).status,403);
     assert.equal(check({site:'cross-site'}).status,403);
+    // 2026-12-05：`npm start` 由後端直接提供網頁，來源是後端自己的 port。本機的 CLIENT_ORIGIN 放行，
+    // 非本機的 CLIENT_ORIGIN 不放寬限制；沒設 CLIENT_ORIGIN 時 27151 仍擋。
+    const oldOrigin = process.env.CLIENT_ORIGIN;
+    try {
+      delete process.env.CLIENT_ORIGIN;
+      assert.equal(check({host:'localhost:27151', origin:'http://localhost:27151'}).status,403);
+      process.env.CLIENT_ORIGIN='http://localhost:27151';
+      assert.equal(check({host:'localhost:27151', origin:'http://localhost:27151'}).next,true);
+      assert.equal(check({origin:'http://localhost:9999'}).status,403);
+      process.env.CLIENT_ORIGIN='https://other.test';
+      assert.equal(check({origin:'https://other.test'}).status,403);
+    } finally { if(oldOrigin===undefined)delete process.env.CLIENT_ORIGIN;else process.env.CLIENT_ORIGIN=oldOrigin; }
     process.env.CONTROLLED_BROWSER_REAL_TEST='true'; assert.equal(check().status,404); delete process.env.CONTROLLED_BROWSER_REAL_TEST;
     for (const k of ['DB_HOST','DB_USER','DB_NAME']) process.env[k]='synthetic';
     assert.equal(check().status,503);

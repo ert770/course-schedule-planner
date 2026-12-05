@@ -8,7 +8,23 @@
 
 1. 安裝 Node.js 24。在專案根目錄執行 `npm ci`，接著執行 `npm ci --prefix client` 與 `npm ci --prefix server`。
 2. 參考 `.env.example` 設定 `server/.env`。課程與歷史修課功能需要團隊提供的 MySQL 連線設定與 TLS CA。可把 CA 放在 `server/ca.pem`，並依範例設定 `DB_SSL_CA_PATH`。Agent 呼叫模型時需要自己的 `OPENAI_API_KEY`。
-3. 一般開發在專案根目錄執行 `npm run dev`。前端送往相對路徑 `/api` 的請求由 Vite 代理到後端，後端預設使用 `3001`。
+3. 一般開發在專案根目錄執行 `npm run dev`。前端送往相對路徑 `/api` 的請求由 Vite 代理到後端；後端的 port 由 `server/.env` 的 `PORT` 決定，沒設定時為 `3001`。
+
+### Demo（打包版，一行指令）
+
+在專案根目錄執行：
+
+```powershell
+npm start
+```
+
+指令會先打包前端，再以本機 MyFCU 模式啟動後端。打開 [http://localhost:27151](http://localhost:27151) 就能使用：網頁和 API 都由後端提供，不需要另外開 Vite，也不用對 port。MyFCU 匯入在第一次設定流程與首頁「同步 MyFCU 修課紀錄」都能使用。
+
+- 只能在 Windows 本機使用：MyFCU 模式只接受本機連線，其他電腦或手機連不進來。
+- 請用 `localhost:27151` 開啟，不要用 `127.0.0.1:27151`。MyFCU 匯入會檢查網頁來源是否等於 `CLIENT_ORIGIN`（`npm start` 設為 `http://localhost:27151`）。
+- 本機 demo 刻意**不設** `NODE_ENV=production`。設了之後 session cookie 會要求 HTTPS（http://localhost 登入失敗）、`users.json` 的示範帳號會被關閉、本機 MyFCU 也會被擋。
+- 後端啟動後約 10 秒會在背景載好常用快取，之後再開始操作，第一次載入較快。
+- 改了程式要重新執行 `npm start`（會重新打包）。開發時請用 `npm run dev` 或 `npm run dev:myfcu`。
 
 ### Windows 本機 MyFCU 同步
 

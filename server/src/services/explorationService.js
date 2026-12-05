@@ -19,7 +19,7 @@ import { ACTIVE_TERM } from '../data/activeTerm.js';
 import { getLatestAttemptsByCourseCode, getPassedCourseCodes } from '../data/courseHistory.js';
 import { isSeriesLevelReachable, passedSeriesLevels } from '../data/courseSeries.js';
 import { buildStudentScope, parseClassName } from '../skills/courseScope.js';
-import { filterCategorizedCourses } from '../skills/courseQuery.js';
+import { filterCategorizedCourses, nonDepartmentElectiveSections } from '../skills/courseQuery.js';
 import {
   CATEGORY_GENERAL_EDUCATION,
   CATEGORY_OUTSIDE_ELECTIVE,
@@ -194,19 +194,7 @@ function generalRecognition(section) {
   };
 }
 
-// 非系所班級開的選修（應用外語／英語選修、學院綜合班、學分學程等）：不屬於任何系所，也不是通識，
-// 系外與通識兩條篩選都收不到，於是西語、法文、iOS APP 這類課永遠推不出來（2026-11-28 使用者回報）。
-// 只收資格判定為「可修」的班級；體育、通識、必修不收（通識另有一組）。
-function nonDepartmentElectiveSections(courses, scope) {
-  return filterCategorizedCourses(courses, {}, scope, { schedulingPool: true }).filter(section => {
-    const parsed = parseClassName(section.department);
-    return !parsed.isDepartmentClass && Boolean(parsed.classGroup)
-      && section.eligibility === 'eligible'
-      && section.category !== CATEGORY_GENERAL_EDUCATION
-      && section.category !== CATEGORY_REQUIRED
-      && !String(section.department ?? '').includes('體育');
-  });
-}
+// 非系所班級開的選修改由 courseQuery.js 的 nonDepartmentElectiveSections 提供（2026-12-05，與 Agent 查課共用）。
 
 // entries：課號 → 探索向量。為 null 時不附向量，也不要求有向量（「依你的修課與興趣」用標籤）。
 function buildCandidates(courses, category, scope, passedCodes, entries, { seriesLevels = null } = {}) {

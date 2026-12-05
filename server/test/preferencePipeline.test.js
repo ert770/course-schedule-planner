@@ -205,3 +205,31 @@ test('模型同時提出偏好和重排，條件範圍不明時由伺服器先�
   assert.equal(f.requests.length, 1);
   assert.ok(f.prefs().selectedTags.includes('#午休務必空出'));
 });
+
+test('「我想學 X」沒提到排課或偏好：不走主題設定，請模型改查課（2026-12-05）', async () => {
+  const f = chatFixture('TOPIC-AS-SEARCH');
+  const calls = [];
+  let round = 0;
+  const aiClient = { responses: { create: async request => {
+    calls.push(request);
+    round += 1;
+    if (round === 1) {
+      return { output: [{ type: 'function_call', call_id: 'c1', name: 'update_topic_interests', arguments: '{"addTerms":["投資理財"]}' }] };
+    }
+    return { output: [], output_text: '我先幫你查投資理財相關的課。' };
+  } } };
+  const result = await f.chat('我想學投資理財', { aiClient });
+  assert.doesNotMatch(result.reply, /這次.*以後/);
+  assert.equal(f.writes(), 0);
+  const notice = calls[1].input.find(item => item.type === 'function_call_output' && item.call_id === 'c1');
+  assert.match(notice.output, /query_course_db/);
+});
+
+test('「這次想排 X」重排後說明主題有沒有排進課表（2026-12-05）', async () => {
+  const f = chatFixture('TOPIC-OUTCOME');
+  const aiClient = { responses: { create: async () => ({
+    output: [{ type: 'function_call', call_id: 'c1', name: 'update_topic_interests', arguments: '{"addTerms":["西班牙文"]}' }],
+  }) } };
+  const result = await f.chat('這次想排西班牙文的課', { aiClient });
+  assert.match(result.reply, /沒有排入和「西班牙文」有關的課/);
+});
