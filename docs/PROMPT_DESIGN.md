@@ -58,6 +58,39 @@ System prompt 必須讓 Agent：
 推理項目（`reasoning`）也會原樣放回 `input`；少了它，下一輪模型看不到自己上一輪
 的推理，多步驟流程（查課 → 排課 → 記錄回饋）會退化成互不相干的單步呼叫。
 
+## Agent 工具修正（2026-12-05）
+
+使用者回報問語言課查不到，逐一檢查 12 個工具後修正：
+
+- **`query_course_db` 的範圍**：改成「這位學生能修的全部課」，與排課候選池相同。
+  - 包含：自己班、本系各年級選修、外系選修、通識，以及「應用外語選修」這類全校可修班級。
+  - 指定「系外選修」時也收全校性選修班級，附 `scopeReason`：「是否計入系外選修學分需向系辦確認」。
+  - 查課頁（使用者自己選篩選條件）不變。
+- **`query_course_db` 可比對、可篩選的欄位**（修課人數與上限除外）：
+  - `keyword` 比對課名、課號、選課代碼、教師、開課班級、課程說明、主題標籤、教室、先修條件、評分方式、評價摘要、評價關鍵字。空白分詞，每個詞都要出現。
+  - `keywords`（最多 8 個）任一個命中即可。大類要先拆成具體科目，例如「語言」→ 日文、韓文、西班牙文、法文、德文……
+  - 單一欄位篩選：`offeringClass`、`location`、`tag`、`prerequisite`、`assessment`、`instructor`、`code`（課號或選課代碼，完全相符）。
+  - 數值：`credits`、`targetGrade`、`dayOfWeek`（1～7）、`period`、`startPeriodFrom`、`endPeriodTo`、`minSweetness`、`minCoolness`、`maxDifficulty`、`minRecommendScore`、`minReviewCount`。超出範圍回 `INVALID_COURSE_QUERY`。
+  - 參數全部可為 `null`，說明要求沒提到的欄位填 `null`。模型仍常填 `""`、`0` 當預設值，伺服器把 `null`、空字串、空陣列，以及數值欄位的 `0` 一律當成沒有指定。
+  - `location` 認得大樓全名（人言大樓→人、圖書館→圖、資電大樓→資電），比對教室欄位開頭。
+  - 是／否：`hasMidterm`、`hasFinalExam`、`hasTeamwork`、`hasPresentation`、`isEnglishTaught`。
+  - 回傳 `{ courses, totalCount, returnedCount, truncated, message }`。不能修的課不回給模型；截斷時要告訴使用者還有更多。
+- **`search_dcard_reviews`**：全校的課都能查。空白關鍵字回錯誤。對到多門課時回 `needsChoice` 給使用者選，不默默取第一門。
+- **`get_easy_courses`**：只排使用者能修的課，`limit` 1～20。
+- **`get_topic_interests`**：不存在的 `sectionId` 回 `SECTION_NOT_FOUND`。
+- **`manage_schedule`**：拿掉伺服器端「如果、假如、會怎樣」的字詞攔截（誤擋「如果可以的話幫我關注 X」），改由模型依工具說明判斷：只是問假設結果時不呼叫。
+- **忠實度備用回答**：這一輪有查課時，只列查課類工具（`query_course_db`、`find_replacement_courses`、`get_easy_courses`）查回來的課，查不到就說查不到。不拿課表或排除清單的課充數。
+- **忠實度核對的誤判**：全形、半形括號視為相同；回答引用開課班級、教室、主題標籤、說明、評價摘要，或課名中間的一段（4 字以上），不算捏造課名；「沒有期中考」「語言課程」這類描述詞不算課名；「不計入畢業學分」是否定，不算過度宣稱。
+- **百題實測後的第二輪修正（2026-12-05）**：
+  - `query_course_db` 在學生能修的範圍查不到時，用同樣條件查全校（不帶 `category`）。有的話回 `outsideScope: { count, reason, examples }`，訊息要求回答「你能修的課裡沒有」，不能說「查不到這門課」，再查相近的可修課。
+  - `update_topic_interests` 只用在排課主題。使用者那句話沒提到排課、偏好、興趣或「這次／以後」時（例如「我想學投資理財」「I want to learn Japanese」），伺服器不寫入、不追問範圍，回 notice 請模型改用 `query_course_db`。
+  - 「這次想排 X」重排後，回覆說明 X 有沒有排進課表；沒排進就說可能的原因。
+  - `manage_schedule` 的 swap：替代對象是描述（「別的課」「一門星期四的系外課」）時，伺服器從描述取出分類、星期、學分，列出不衝堂、能修的候選讓使用者選，選完接著換課。
+  - `manage_schedule` 的 watch：學生範圍找不到時查全校，不能修的課也能關注，回覆說明不能加選。
+  - 說明補充：`dayOfWeek` 6＝週六、7＝週日，問某天有沒有課用查課；`check` 只檢查目前課表。
+  - 忠實度：這一輪沒呼叫工具、原回答也沒提到課時，備用回答改成請使用者說清楚，不列課表；帳本保留考試、分組、教室等欄位，修正回答時看得到；「英文等語言課程」這類「等…課程」是類別。
+- **偏好的「這次／以後」**：查證後確認模型呼叫 `update_preferences`、`update_topic_interests` 時，迴圈本來就轉交 `applyChatPreference`，沒說範圍會先問。這部分不需修改。
+
 ## 可用工具
 
 | Tool | 目的 |

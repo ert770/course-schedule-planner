@@ -325,3 +325,85 @@ describe('#20 active term 過濾（courseQuery 無條件過濾，無「明確指
     assert.equal(untagged.term.isActiveTerm, true);
   });
 });
+
+describe('Agent 查課的範圍與欄位（2026-12-05）', () => {
+  const term = { year: 114, semester: '下學期' };
+  const agentCourses = [
+    { id: 301, name: '本班選修', catalogCourseCode: 'IECS3101', department: '資訊三乙', category: '選修', ...term,
+      location: '資電234', ragTag: ['機器學習', '深度學習'], prerequisites: '程式設計', assessmentSummary: '作業 40%、期末專題 60%',
+      hasMidterm: false, hasFinalExam: true, hasTeamwork: true, hasPresentation: false, isEnglishTaught: false,
+      credits: 3, timeBlocks: [{ dayOfWeek: 3, startPeriod: 6, endPeriod: 8 }] },
+    { id: 302, name: '西班牙文(一)', catalogCourseCode: 'SPAN1001', department: '應用外語選修', category: '選修', ...term,
+      location: '人言201', hasMidterm: true, hasFinalExam: true, hasTeamwork: false, hasPresentation: true, isEnglishTaught: false,
+      credits: 2, timeBlocks: [{ dayOfWeek: 1, startPeriod: 3, endPeriod: 4 }],
+      reviewFacets: { reviewCount: 3, avgSweetness: 4.2, avgCoolness: 3.8, avgDifficulty: 2.1, avgRecommend: 4.5, summaries: ['老師很好'], keywords: ['輕鬆'] } },
+    { id: 303, name: '會計學選修', catalogCourseCode: 'ACCT3101', department: '會計三甲', category: '選修', ...term,
+      credits: 3, timeBlocks: [{ dayOfWeek: 2, startPeriod: 1, endPeriod: 2 }] },
+  ];
+  const pool = filters => filterCategorizedCourses(agentCourses, filters, studentScope, {
+    includeGeneralEducation: true, schedulingPool: true, matchReviews: true,
+  }).map(course => course.id);
+
+  test('排課範圍沒指定分類時包含全校性選修班級（應用外語選修）', () => {
+    assert.ok(pool({}).includes(302));
+    assert.ok(pool({ keyword: '西班牙文' }).includes(302));
+  });
+
+  test('排課範圍的系外選修也收全校性選修班級並附提醒；學生查課頁範圍不變', () => {
+    const outside = filterCategorizedCourses(agentCourses, { category: '系外選修' }, studentScope, { schedulingPool: true });
+    const spanish = outside.find(course => course.id === 302);
+    assert.ok(spanish);
+    assert.match(spanish.scopeReason, /全校性選修/u);
+    const studentPage = filterCategorizedCourses(agentCourses, { category: '系外選修' }, studentScope);
+    assert.equal(studentPage.some(course => course.id === 302), false);
+  });
+
+  test('關鍵字比對教室、主題標籤、先修、評分方式與評價', () => {
+    assert.deepEqual(pool({ keyword: '資電' }), [301]);
+    assert.deepEqual(pool({ keyword: '深度學習' }), [301]);
+    assert.deepEqual(pool({ keyword: '期末專題' }), [301]);
+    assert.deepEqual(pool({ keyword: '老師很好' }), [302]);
+    assert.deepEqual(pool({ keyword: '輕鬆' }), [302]);
+  });
+
+  test('keyword 空白分詞為 AND，keywords 為 OR', () => {
+    assert.deepEqual(pool({ keyword: '機器 深度' }), [301]);
+    assert.deepEqual(pool({ keyword: '機器 西班牙' }), []);
+    assert.deepEqual(pool({ keywords: ['西班牙文', '機器學習'] }).sort(), [301, 302]);
+  });
+
+  test('文字欄位單獨篩選', () => {
+    assert.deepEqual(pool({ offeringClass: '應用外語' }), [302]);
+    assert.deepEqual(pool({ location: '人言' }), [302]);
+    assert.deepEqual(pool({ tag: '機器學習' }), [301]);
+    assert.deepEqual(pool({ prerequisite: '程式' }), [301]);
+    assert.deepEqual(pool({ assessment: '作業' }), [301]);
+  });
+
+  test('數值、是／否與評價分數篩選', () => {
+    assert.deepEqual(pool({ credits: 2 }), [302]);
+    assert.deepEqual(pool({ startPeriodFrom: 6 }), [301]);
+    assert.deepEqual(pool({ endPeriodTo: 4, dayOfWeek: 1 }), [302]);
+    assert.deepEqual(pool({ targetGrade: 3 }).includes(301), true);
+    assert.deepEqual(pool({ hasMidterm: false }), [301]);
+    assert.deepEqual(pool({ hasTeamwork: false }), [302]);
+    assert.deepEqual(pool({ hasPresentation: true }), [302]);
+    assert.deepEqual(pool({ minSweetness: 4 }), [302]);
+    assert.deepEqual(pool({ maxDifficulty: 2 }), []);
+    assert.deepEqual(pool({ minCoolness: 3.5, minReviewCount: 3 }), [302]);
+  });
+
+  test('code 比對課號與選課代碼，不分大小寫', () => {
+    assert.deepEqual(pool({ code: 'span1001' }), [302]);
+  });
+});
+
+test('教室篩選：大樓全名對到教室簡稱（2026-12-05）', async () => {
+  const { matchesLocation } = await import('../src/skills/courseQuery.js');
+  assert.equal(matchesLocation('人403', '人言大樓'), true);
+  assert.equal(matchesLocation('資電107', '資電大樓'), true);
+  assert.equal(matchesLocation('圖B01', '圖書館'), true);
+  assert.equal(matchesLocation('待排,學', '學思樓'), true);
+  assert.equal(matchesLocation('忠308', '人言大樓'), false);
+  assert.equal(matchesLocation('工319（電腦實習室）', '電腦實習'), true);
+});

@@ -276,11 +276,38 @@ const SCHEDULE_OPTIONS_SCHEMA = {
   additionalProperties: false,
 };
 
+// 查課與找替代課共用的篩選條件（2026-12-05：和課有關的欄位都能查，修課人數與上限除外）。
+// 每個欄位都可填 null 代表「不限」：實測模型會把所有參數填滿（例如 credits: 0、category 硬選一個），
+// 沒有 null 可選時就會把查詢錯誤地縮小。伺服器另把 null、空字串、0 當成沒填（normalizeCourseQueryArgs）。
 const COURSE_QUERY_DETAILS = {
-  code: { type: 'string', description: '課號或選課代碼。' },
-  instructor: { type: 'string', description: '授課教師姓名。' },
-  period: { type: 'integer', description: '第幾節。' },
-  credits: { type: 'integer', description: '單門課學分。' },
+  keywords: {
+    type: ['array', 'null'],
+    items: { type: 'string' },
+    description: '多個關鍵字，任一個命中即可（最多 8 個）。使用者講的是大類時，拆成具體科目一次查，'
+      + '例如「語言」→ ["日文","韓文","西班牙文","法文","德文","越南文","泰語","俄文"]。',
+  },
+  code: { type: ['string', 'null'], description: '課號或選課代碼，完全相符。' },
+  instructor: { type: ['string', 'null'], description: '授課教師姓名（可只給部分）。' },
+  offeringClass: { type: ['string', 'null'], description: '開課班級，例如「應用外語選修」「資訊三合」「外文二合」（部分比對）。' },
+  location: { type: ['string', 'null'], description: '上課教室或大樓，例如「資電」「人言」（部分比對）。' },
+  tag: { type: ['string', 'null'], description: '課程主題標籤，例如「機器學習」（部分比對）。' },
+  prerequisite: { type: ['string', 'null'], description: '先修條件內容（部分比對）。' },
+  assessment: { type: ['string', 'null'], description: '評分方式摘要內容，例如「作業」「報告」（部分比對）。' },
+  period: { type: ['integer', 'null'], description: '包含第幾節（1～14）。' },
+  startPeriodFrom: { type: ['integer', 'null'], description: '最早從第幾節開始（1～14），例如下午課填 6。' },
+  endPeriodTo: { type: ['integer', 'null'], description: '最晚在第幾節結束（1～14），例如早上課填 4。' },
+  credits: { type: ['integer', 'null'], description: '單門課學分（1～12）。' },
+  targetGrade: { type: ['integer', 'null'], description: '開給幾年級的課（1～7）。' },
+  hasMidterm: { type: ['boolean', 'null'], description: '有沒有期中考。使用者說「沒有期中考」填 false。' },
+  hasFinalExam: { type: ['boolean', 'null'], description: '有沒有期末考。' },
+  hasTeamwork: { type: ['boolean', 'null'], description: '有沒有分組作業或團隊合作。使用者說「不用分組」填 false。' },
+  hasPresentation: { type: ['boolean', 'null'], description: '有沒有上台報告。' },
+  isEnglishTaught: { type: ['boolean', 'null'], description: '是否全英授課。' },
+  minSweetness: { type: ['number', 'null'], description: '評價甜度至少多少（0～5）。沒有評價的課不會出現。' },
+  minCoolness: { type: ['number', 'null'], description: '評價涼度至少多少（0～5）。沒有評價的課不會出現。' },
+  maxDifficulty: { type: ['number', 'null'], description: '評價難度最多多少（0～5）。沒有評價的課不會出現。' },
+  minRecommendScore: { type: ['number', 'null'], description: '評價推薦度至少多少（0～5）。' },
+  minReviewCount: { type: ['integer', 'null'], description: '至少幾則評價。' },
 };
 
 // Roadmap #24 的「結構化需求模型」。
@@ -413,24 +440,29 @@ export function getAgentTools() {
       type: 'function',
       name: 'query_course_db',
       description:
-        '依目前使用者的後端 profile 查詢課程資料。'
-        + '通識領域以工具回傳的 generalEducationDomain 為準，不得由課號前綴猜測，也不得自行傳入班級。'
-        + '若課程 eligibility 為 unknown，只能說「資格待確認」並附上 eligibilityReason，不得宣稱使用者確定可修。'
-        + '關鍵字同時比對課名與課程描述；組合條件（全英授課、類別、星期）用對應參數一次查，不要逐一換關鍵字。'
-        + '分類（通識、必修、系外選修等）一律用 category 參數，不要放進 keyword；keyword 只放課名、教師或主題字。'
-        + 'language 只在使用者明確要求授課語言時才填。'
-        + '一回合最多查 4 次，查不到就直接說查不到。',
+        '查詢這位學生**能修**的本學期課程（自己班、本系選修、外系選修、通識、全校性選修班級如應用外語選修）。'
+        + '關鍵字會比對課名、課號、教師、開課班級、課程說明、主題標籤、教室、先修條件、評分方式，以及評價摘要與評價關鍵字。'
+        + 'keyword 只放詞，不要放整句；有空白時每個詞都要出現。'
+        + '使用者講的是大類（語言、外語、藝術、運動、程式等）時，先拆成具體科目放進 keywords 一次查，'
+        + '例如「想學語言」→ keywords: ["日文","韓文","西班牙文","法文","德文","越南文","泰語","俄文"]。'
+        + '「沒有期中考」「不用分組」「全英授課」「涼一點」「下午的課」「三年級的課」用對應的篩選參數，不要放進 keyword。'
+        + '**使用者沒提到的條件一律填 null**（包含 category）；不要為了填滿而自己挑分類、填 0 或 false，那會把結果錯誤地縮小。'
+        + '分類（通識、必修、系外選修等）一律用 category 參數。'
+        + '回傳 { courses, totalCount, truncated, message }：只介紹 courses 裡實際回傳的課，不要提沒有回傳的課名；truncated 為 true 時告訴使用者還有更多、可加條件縮小，不要說只有這些。'
+        + '通識領域以工具回傳的 generalEducationDomain 為準，不得由課號前綴猜測。'
+        + '若課程 eligibility 為 unknown，只能說「資格待確認」並附上 eligibilityReason；scopeReason 有提醒時要轉述。'
+        + '一回合最多查 4 次；查不到就照實說查不到，不要改列其他無關的課。',
       parameters: {
         type: 'object',
         properties: {
-          keyword: { type: 'string', description: '課程名稱或關鍵字。' },
+          keyword: { type: ['string', 'null'], description: '一個關鍵字（課名、主題、教師、教室…），不要放整句。沒有就填 null。' },
           ...COURSE_QUERY_DETAILS,
-          category: { type: 'string', enum: COURSE_CATEGORIES, description: '課程類別。' },
-          dayOfWeek: { type: 'integer', description: '星期幾，1=週一 … 5=週五。' },
+          category: { type: ['string', 'null'], enum: [...COURSE_CATEGORIES, '選修', null], description: '課程類別。使用者只說「選修」時填「選修」（核心、一般、系外選修都算，本系的排前面）。使用者沒指定類別就填 null（查全部能修的課），不要自己挑一類。' },
+          dayOfWeek: { type: ['integer', 'null'], description: '星期幾，1=週一 … 6=週六、7=週日。使用者問「週六有課嗎」「星期三有什麼課」時用這個查。不限填 null。' },
           language: {
-            type: 'string',
-            enum: ['English', '中文 (Chinese)'],
-            description: '授課語言。使用者要全英授課時填 English；沒提到就不要填。',
+            type: ['string', 'null'],
+            enum: ['English', '中文 (Chinese)', null],
+            description: '授課語言。使用者要全英授課時填 English；沒提到就填 null。',
           },
         },
         additionalProperties: false,
@@ -439,7 +471,9 @@ export function getAgentTools() {
     {
       type: 'function',
       name: 'search_dcard_reviews',
-      description: '查詢單一課程的評價摘要。沒有評價資料時會回傳 error，不可自行補一個評價。',
+      description: '查詢單一課程的評價摘要，全校的課都能查（不限使用者能修的課）。'
+        + '回傳 needsChoice 時代表對到多門課：把候選念給使用者選，再用完整課名查一次，不要自己挑一門。'
+        + '沒有評價資料時會回傳 count 為 0 或 error，不可自行補一個評價。',
       parameters: {
         type: 'object',
         properties: {
@@ -453,7 +487,7 @@ export function getAgentTools() {
       type: 'function',
       name: 'get_easy_courses',
       description:
-        '查詢涼課或高分課程。排序依據是收縮後的 adjustedEasiness（樣本數少的課會被拉向全體平均），'
+        '查詢使用者**能修**的課裡的涼課或高分課程（最多 20 筆）。排序依據是收縮後的 adjustedEasiness（樣本數少的課會被拉向全體平均），'
         + '不是未收縮的 easiness；向使用者說明時以 adjustedEasiness 為準。',
       parameters: {
         type: 'object',
@@ -515,7 +549,9 @@ export function getAgentTools() {
       type: 'function',
       name: 'update_topic_interests',
       description:
-        '整理使用者想學的主題。明說要長期保存才寫入，範圍不明由伺服器追問。'
+        '整理使用者排課時想要的主題。只在使用者提到排課、偏好或興趣時使用（「這次想排 X」「以後想多修 X」「我對 X 有興趣」）。'
+        + '「我想學 X」「有沒有 X 的課」「I want to learn X」是在找課，請用 query_course_db，不要呼叫這個工具。'
+        + '明說要長期保存才寫入，範圍不明由伺服器追問。'
         + '使用者說「我對 X 有興趣」「以後想多排 X」時放進 addTerms；說「不想再排 X」「X 不要了」時放進 removeTerms，'
         + '伺服器會拿掉勾選並記一筆「沒興趣」讓相關課降分（只想拿掉勾選、不是討厭時把 recordNotInterested 設為 false）。'
         + '使用者說「這次想排 X」時，用 addTerms 提交本次主題，伺服器會直接用它重排。'
@@ -548,11 +584,11 @@ export function getAgentTools() {
         type: 'object',
         properties: {
           replaceSectionId: { type: 'integer', description: '要換掉的課的 sectionId，必須是目前課表上的課。' },
-          category: { type: 'string', enum: COURSE_CATEGORIES, description: '新課要屬於哪一類，使用者沒說就不要填。' },
-          dayOfWeek: { type: 'integer', description: '新課要在星期幾上，1=週一 … 5=週五；使用者沒說就不要填。' },
-          keyword: { type: 'string', description: '課名、教師或主題字；不要填分類用語。' },
+          category: { type: ['string', 'null'], enum: [...COURSE_CATEGORIES, null], description: '新課要屬於哪一類，使用者沒說就填 null。' },
+          dayOfWeek: { type: ['integer', 'null'], description: '新課要在星期幾上，1=週一 … 7=週日；使用者沒說就填 null。' },
+          keyword: { type: ['string', 'null'], description: '課名、教師或主題字；不要填分類用語。沒有就填 null。' },
           ...COURSE_QUERY_DETAILS,
-          language: { type: 'string', enum: ['English', '中文 (Chinese)'] },
+          language: { type: ['string', 'null'], enum: ['English', '中文 (Chinese)', null], description: '沒提到就填 null。' },
         },
         required: ['replaceSectionId'],
         additionalProperties: false,
@@ -579,7 +615,13 @@ export function getAgentTools() {
       name: 'manage_schedule',
       description: '按使用者明確要求操作目前課表。課名、課號或班次皆可，伺服器在有多個候選時會追問。'
         + '支援新增、移除、換班、鎖定、解鎖、避開、解除、關注、取消關注、比較與切換方案、檢查與回饋。'
-        + '一次提交一個操作，畫面會重新核對再執行。使用者只在詢問操作方式或假設結果時，請先回答。',
+        + '一次提交一個操作，畫面會重新核對再執行。'
+        + '**使用者只是在問假設結果（例如「如果把 X 拿掉會怎樣？」）或問怎麼操作時，不要呼叫這個工具**，直接回答；'
+        + '句子裡有「如果」但其實是在請你做事（例如「如果可以的話幫我關注 X」）時照常呼叫。'
+        + 'check 只檢查目前課表有沒有衝堂或學分問題；問「某天有沒有課可以上」是查課，用 query_course_db。'
+        + 'swap 時使用者沒說要換成哪一門（「換成別的課」「換成一門系外課」）：targetQuery 照抄使用者的描述，'
+        + '伺服器會列出不衝堂、能修的候選讓使用者選。'
+        + '不能修的課也可以 watch（只放在課表上比較），伺服器會說明不能加選。',
       parameters: {
         type: 'object',
         properties: {

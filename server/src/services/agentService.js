@@ -15,7 +15,7 @@ import OpenAI from 'openai';
 import { buildSystemPrompt, getAgentTools, describeInterpretation, describeSavedPreferences } from './promptService.js';
 import { getUserPreferences, updateUserPreferences } from './memoryService.js';
 import { getChatHistory, saveChatExchange } from './privacyService.js';
-import { searchCoursesForAgent, searchCoursesForSchedule } from '../skills/courseQuery.js';
+import { searchCoursesAcrossCatalog, searchCoursesForAgent, searchCoursesForSchedule, COURSE_SEARCH_CATEGORIES } from '../skills/courseQuery.js';
 import { describeExclusions, findReplacementCandidates, rankByEligibility } from './replacementService.js';
 import { buildScheduleConstraints } from './constraintService.js';
 import { describeTopicInterests, updateTopicInterests } from './topicInterestService.js';
@@ -491,8 +491,27 @@ const CATEGORY_KEYWORDS = new Map([
   ['選修', null], ['一般選修', null], ['課', null], ['課程', null],
 ]);
 
+// 模型會把所有參數填滿（2026-12-05 實測：period: 0、credits: 0、code: ''、category 硬選一類），
+// null、空字串、空陣列與數值欄位的 0 一律當成「沒填」。
+const ELECTIVE_ORDER = ['核心選修', '一般選修', '系外選修'];
+
+// 句子提到排課、偏好、興趣或「這次／以後」時，主題才當成排課主題；否則是在找課。
+const TOPIC_PLAN_CUE = /排|課表|偏好|興趣|喜歡|以後|之後|往後|這次|本次|多修|少修|不想再|不要了|勾選|主題|interest|schedule|prefer/iu;
+
+const ZERO_MEANS_UNSET = new Set([
+  'dayOfWeek', 'period', 'startPeriodFrom', 'endPeriodTo', 'credits', 'targetGrade',
+  'minSweetness', 'minCoolness', 'maxDifficulty', 'minRecommendScore', 'minReviewCount',
+]);
+
 export function normalizeCourseQueryArgs(args = {}) {
-  const next = { ...(args ?? {}) };
+  const next = {};
+  for (const [key, value] of Object.entries(args ?? {})) {
+    if (value === null || value === undefined) continue;
+    if (typeof value === 'string' && value.trim() === '' && key !== 'keyword') continue;
+    if (Array.isArray(value) && value.filter(item => String(item ?? '').trim()).length === 0) continue;
+    if (ZERO_MEANS_UNSET.has(key) && Number(value) === 0) continue;
+    next[key] = Array.isArray(value) ? value.filter(item => String(item ?? '').trim()) : value;
+  }
   if (typeof next.keyword !== 'string') return next;
   const keyword = next.keyword.trim();
   if (keyword === '') {
@@ -504,6 +523,111 @@ export function normalizeCourseQueryArgs(args = {}) {
   delete next.keyword;
   if (category && !next.category) next.category = category;
   return next;
+}
+
+// 查課參數的範圍檢查（2026-12-05）。先前 0 會被當成「不篩選」，模型以為有加條件、其實查了全部。
+const COURSE_QUERY_RANGES = {
+  dayOfWeek: [1, 7, '星期 1～7（1＝週一，7＝週日）'],
+  period: [1, 14, '節次 1～14'],
+  startPeriodFrom: [1, 14, '節次 1～14'],
+  endPeriodTo: [1, 14, '節次 1～14'],
+  credits: [1, 12, '學分 1～12'],
+  targetGrade: [1, 7, '年級 1～7'],
+  minSweetness: [0, 5, '分數 0～5'],
+  minCoolness: [0, 5, '分數 0～5'],
+  maxDifficulty: [0, 5, '分數 0～5'],
+  minRecommendScore: [0, 5, '分數 0～5'],
+  minReviewCount: [1, 1000, '評價則數至少 1'],
+};
+const INTEGER_QUERY_FIELDS = new Set(['dayOfWeek', 'period', 'startPeriodFrom', 'endPeriodTo', 'credits', 'targetGrade', 'minReviewCount']);
+export const MAX_QUERY_KEYWORDS = 8;
+
+export function validateCourseQueryArgs(args = {}) {
+  for (const [field, [min, max, label]] of Object.entries(COURSE_QUERY_RANGES)) {
+    const value = args[field];
+    if (value === undefined || value === null || value === '') continue;
+    const number = Number(value);
+    const integerOk = !INTEGER_QUERY_FIELDS.has(field) || Number.isInteger(number);
+    if (!Number.isFinite(number) || !integerOk || number < min || number > max) {
+      return {
+        error: `${field} 的值 ${JSON.stringify(value)} 不合法，只接受${label}。沒有這個條件就不要填。`,
+        errorCode: 'INVALID_COURSE_QUERY',
+      };
+    }
+  }
+  if (args.category && !COURSE_SEARCH_CATEGORIES.has(args.category)) {
+    return {
+      error: `不支援的課程分類「${args.category}」。可用分類：${[...COURSE_SEARCH_CATEGORIES].join('、')}。`,
+      errorCode: 'INVALID_COURSE_CATEGORY',
+    };
+  }
+  if (args.keywords !== undefined && (!Array.isArray(args.keywords) || args.keywords.length > MAX_QUERY_KEYWORDS)) {
+    return { error: `keywords 必須是最多 ${MAX_QUERY_KEYWORDS} 個字串的陣列。`, errorCode: 'INVALID_COURSE_QUERY' };
+  }
+  return null;
+}
+
+function shortText(value, max = 120) {
+  const text = String(value ?? '').replace(/\s+/gu, ' ').trim();
+  return text.length > max ? `${text.slice(0, max)}…` : text || null;
+}
+
+// 給模型看的查課結果：基本資料加上能回答「在哪上、考不考試、評價如何」的欄位，不送整包原始資料。
+// 學生能修的範圍查不到時，用同樣條件查全校，說明「有這門課但不能修」。
+// 全校查詢不支援依學生範圍判定的分類，所以拿掉 category；查不到就回 null。
+// 「商用日語」→ 日語、商用；「人工智慧導論」→ 導論、人工。只取前後各兩個字，太短的關鍵字不拆。
+function similarKeywords(keyword) {
+  const text = String(keyword ?? '').replace(/[()（）\s]/gu, '');
+  if (text.length < 4) return [text].filter(Boolean);
+  return [...new Set([text.slice(-2), text.slice(0, 2)])];
+}
+
+async function describeOutsideScope(filters, ineligibleInScope, searchCatalog) {
+  const blocked = ineligibleInScope.filter(course => course.eligibility === 'ineligible');
+  let catalog = [];
+  try {
+    const { category: _category, ...rest } = filters;
+    catalog = await searchCatalog(rest);
+  } catch {
+    catalog = [];
+  }
+  const pool = blocked.length > 0 ? blocked : catalog;
+  if (pool.length === 0) return null;
+  const reason = blocked.length > 0 ? '修課資格不符' : '開在其他系所或年級、不在你的排課範圍';
+  return {
+    count: pool.length,
+    reason,
+    examples: pool.slice(0, 3).map(course => ({
+      name: course.name, offeringClass: course.department ?? null, category: course.category ?? null,
+    })),
+  };
+}
+
+export function describeQueryCourse(course) {
+  const facets = course.reviewFacets;
+  return {
+    ...compactCourse(course),
+    offeringClass: course.department ?? null,
+    location: course.location ?? null,
+    tags: Array.isArray(course.ragTag) ? course.ragTag.slice(0, 8) : course.ragTag ?? null,
+    description: shortText(course.description, 160),
+    prerequisites: shortText(course.prerequisites, 80),
+    assessment: shortText(course.assessmentSummary, 120),
+    hasMidterm: course.hasMidterm ?? null,
+    hasFinalExam: course.hasFinalExam ?? null,
+    hasTeamwork: course.hasTeamwork ?? null,
+    hasPresentation: course.hasPresentation ?? null,
+    isEnglishTaught: course.isEnglishTaught ?? null,
+    scopeReason: course.scopeReason ?? null,
+    reviews: facets ? {
+      reviewCount: facets.reviewCount,
+      sweetness: facets.avgSweetness,
+      coolness: facets.avgCoolness,
+      difficulty: facets.avgDifficulty,
+      recommend: facets.avgRecommend,
+      summaries: facets.summaries.slice(0, 2).map(text => shortText(text, 120)),
+    } : null,
+  };
 }
 
 // update_preferences 的 check／uncheck 清單換成旗標（ADR-036）。也接受直接送旗標
@@ -537,6 +661,7 @@ export { rankByEligibility };
 
 // 只回前 10 筆給模型。可修的排前面（`rankByEligibility`，與換課備選共用）。
 const MODEL_COURSE_LIMIT = 10;
+const EASY_COURSE_LIMIT = 20;
 
 function preferenceSummary(prefs) {
   return [
@@ -578,7 +703,7 @@ function describeChatTool(name, args, ctx, result) {
     case 'query_course_db':
       title = `查詢${criteria || '本學期課程'}`;
       if (result && !result.error) {
-        const count = Array.isArray(result) ? result.length : result.courses?.length ?? 0;
+        const count = Array.isArray(result) ? result.length : result.totalCount ?? result.courses?.length ?? 0;
         title = count ? `查詢回傳 ${count} 個班次` : '沒有查到符合條件的課程';
         detail = topLabel;
       }
@@ -636,6 +761,7 @@ export async function executeAgentTool(name, args = {}, ctx = {}, deps = {}) {
   const { identity, prefs, studentScope } = ctx;
   const {
     searchCourses = searchCoursesForAgent,
+    searchCatalog = searchCoursesAcrossCatalog,
     sentimentSummary = getSentimentSummary,
     generateSchedule = generateForUser,
     recordFeedback = recordScheduleFeedback,
@@ -655,14 +781,64 @@ export async function executeAgentTool(name, args = {}, ctx = {}, deps = {}) {
   try {
     switch (name) {
       case 'query_course_db': {
-        const courses = rankByEligibility(await searchCourses(normalizeCourseQueryArgs(args), studentScope));
-        return courses.length > MODEL_COURSE_LIMIT ? courses.slice(0, MODEL_COURSE_LIMIT) : courses;
+        // 「不用分組的選修」：只說「選修」時三種選修都算，本系的排前面（2026-12-05 百題實測 #48：
+        // 沒限定類別，列出來的全是系外選修）。
+        const { category: wantedCategory, ...otherArgs } = args ?? {};
+        const anyElective = wantedCategory === '選修';
+        const filters = normalizeCourseQueryArgs(anyElective ? otherArgs : args);
+        const invalid = validateCourseQueryArgs(filters);
+        if (invalid) return invalid;
+        // 不能修的課不回給模型（2026-12-05：先前會排在後面一起回，模型可能拿來推薦）。
+        const searched = await searchCourses(filters, studentScope);
+        const ranked = rankByEligibility(anyElective
+          ? ELECTIVE_ORDER.flatMap(category => searched.filter(course => course.category === category))
+          : searched);
+        const found = ranked.filter(course => course.eligibility !== 'ineligible');
+        const courses = found.slice(0, MODEL_COURSE_LIMIT).map(describeQueryCourse);
+        const truncated = found.length > courses.length;
+        // 學生能修的課裡查不到時，看全校有沒有（2026-12-05：問「商用日語算不算系外學分」，
+        // 課其實存在、只是不在學生能修的範圍，Agent 卻回答「查不到這門課」）。
+        const outsideScope = found.length === 0
+          ? await describeOutsideScope(filters, ranked, searchCatalog)
+          : null;
+        // 使用者能修的課裡沒有時，順便找名稱相近、能修的課（「商用日語」→「日語」「商用」），
+        // 讓回答能說「你能修的課裡沒有 X，但有類似的 Y」（2026-12-05 使用者決定）。
+        const similar = [];
+        if (outsideScope && filters.keyword) {
+          // 先找後半（通常是科目：「日語」），不夠再找前半（「商用」）。
+          for (const term of similarKeywords(filters.keyword)) {
+            const more = (await searchCourses({ keyword: term }, studentScope))
+              .filter(course => course.eligibility !== 'ineligible' && !similar.some(item => item.sectionId === (course.sectionId ?? course.id)));
+            similar.push(...more.slice(0, 5 - similar.length).map(describeQueryCourse));
+            if (similar.length >= 3) break;
+          }
+        }
+        return {
+          courses,
+          totalCount: found.length,
+          returnedCount: courses.length,
+          truncated,
+          ...(outsideScope ? { outsideScope } : {}),
+          ...(similar.length > 0 ? { similarCourses: similar } : {}),
+          message: found.length === 0
+            ? outsideScope
+              ? `你能修的課裡查不到。全校有 ${outsideScope.count} 筆符合，但不在使用者能修的範圍（${outsideScope.reason}）。`
+                + '回答時要說「你能修的課裡沒有這門／這類課」，不要說「查不到這門課」；'
+                + (similar.length > 0 ? '再介紹 similarCourses 裡名稱相近、使用者能修的課。' : '再用相近的關鍵字查使用者能修的類似課。')
+              : '這次條件查不到課程。可以換關鍵字、用 keywords 一次查多個具體科目，或放寬條件；不要改列無關的課。'
+            : truncated
+              ? `共 ${found.length} 筆，只列前 ${courses.length} 筆（可修的排前面）。向使用者說明還有更多，並建議加條件縮小範圍。`
+              : `共 ${found.length} 筆。`,
+        };
       }
 
       case 'find_replacement_courses': {
-        const { replaceSectionId, ...filters } = args;
+        const { replaceSectionId, ...rawFilters } = args;
+        const filters = normalizeCourseQueryArgs(rawFilters);
+        const invalid = validateCourseQueryArgs(filters);
+        if (invalid) return invalid;
         const found = await findReplacementCandidates(
-          { replaceSectionId, filters: normalizeCourseQueryArgs(filters) }, ctx, { lookupCourses, searchScheduleCourses }
+          { replaceSectionId, filters }, ctx, { lookupCourses, searchScheduleCourses }
         );
         if (found.error) return found;
         const courses = found.candidates.slice(0, MODEL_COURSE_LIMIT).map(compactCourse);
@@ -678,9 +854,17 @@ export async function executeAgentTool(name, args = {}, ctx = {}, deps = {}) {
         };
       }
 
-      case 'get_topic_interests':
+      case 'get_topic_interests': {
         // ADR-037：只讀。s_cf 只能讀，共現表是全體學生彙總的，不提供修改。
-        return await readTopicInterests(identity, prefs ?? {}, { sectionId: args.sectionId ?? null });
+        const sectionId = args.sectionId ?? null;
+        if (sectionId !== null) {
+          const found = await lookupCourses([Number(sectionId)]);
+          if (!found.has(Number(sectionId))) {
+            return { error: `查不到班次 ${sectionId}。請用課表或查課結果裡的 sectionId。`, errorCode: 'SECTION_NOT_FOUND' };
+          }
+        }
+        return await readTopicInterests(identity, prefs ?? {}, { sectionId });
+      }
 
       case 'update_topic_interests':
         // ADR-037：使用者說的主題直接寫進主題問答勾選；「不想再排」另記一筆既有的
@@ -712,12 +896,40 @@ export async function executeAgentTool(name, args = {}, ctx = {}, deps = {}) {
       }
 
       case 'manage_schedule':
-        return await prepareScheduleAction(args, ctx, { lookupCourses, searchCourses, recordFeedback });
+        return await prepareScheduleAction(args, ctx, {
+          lookupCourses, searchCourses, recordFeedback, searchCatalog,
+          findReplacements: (replaceSectionId, filters) => findReplacementCandidates(
+            { replaceSectionId, filters }, ctx, { lookupCourses, searchScheduleCourses },
+          ),
+        });
 
       case 'search_dcard_reviews': {
-        const courses = await searchCourses({ keyword: args.keyword }, studentScope);
-        if (courses.length === 0) return { error: '找不到該課程的評價', errorCode: 'REVIEWS_NOT_FOUND' };
-        return { ...(await sentimentSummary(courses[0].id)), courseName: courses[0].name };
+        // 評價全校的課都能查，不限學生能修的範圍（2026-12-05 使用者決定）。
+        const keyword = String(args.keyword ?? '').trim();
+        if (!keyword) return { error: '請提供課名、課號或教師。', errorCode: 'REVIEW_KEYWORD_REQUIRED' };
+        const matches = await searchCatalog({ keyword });
+        if (matches.length === 0) return { error: '找不到這門課。', errorCode: 'REVIEWS_NOT_FOUND' };
+        // 同一課號的多個班次算同一門課；課名完全相符的優先，避免「人工智慧」默默拿到別門課的評價。
+        const groups = new Map();
+        for (const course of matches) {
+          const key = course.catalogCourseCode || course.name;
+          if (!groups.has(key)) groups.set(key, course);
+        }
+        const exact = [...groups.values()].filter(course => String(course.name ?? '').trim() === keyword);
+        const picked = exact.length === 1 ? exact[0] : groups.size === 1 ? [...groups.values()][0] : null;
+        if (!picked) {
+          const candidates = [...groups.values()].slice(0, 5).map(course => ({
+            name: course.name, catalogCourseCode: course.catalogCourseCode ?? null, teacher: course.instructor ?? null,
+          }));
+          return {
+            needsChoice: true,
+            candidates,
+            totalMatches: groups.size,
+            message: `「${keyword}」對到 ${groups.size} 門課，請把候選念給使用者選，再用完整課名查一次；不要自己挑一門回答。`,
+          };
+        }
+        const summary = await sentimentSummary(picked.id);
+        return { ...summary, courseName: picked.name, catalogCourseCode: picked.catalogCourseCode ?? null };
       }
 
       case 'run_csp_scheduler': {
@@ -838,8 +1050,12 @@ export async function executeAgentTool(name, args = {}, ctx = {}, deps = {}) {
         // 使用者說了什麼，欄位長相與合法性由 service 決定。
         return await recordFeedback(identity, args);
 
-      case 'get_easy_courses':
-        return await easyCourses(args.limit || 10);
+      case 'get_easy_courses': {
+        // 只排學生能修的課；limit 1～20（2026-12-05：先前 -1 會回傳全部 3,559 筆）。
+        const raw = Number(args.limit);
+        const limit = Number.isInteger(raw) && raw >= 1 ? Math.min(raw, EASY_COURSE_LIMIT) : 10;
+        return await easyCourses(limit, { scope: studentScope });
+      }
 
       case 'update_preferences': {
         // ADR-032：長期興趣只能透過設定頁的課程主題問答設定。schema 已不含 interests／
@@ -936,6 +1152,10 @@ export async function executeAgentTool(name, args = {}, ctx = {}, deps = {}) {
         return { error: `不明的函數呼叫: ${name}`, errorCode: 'UNKNOWN_TOOL' };
     }
   } catch (err) {
+    // 查課的已知錯誤（例如缺班級資料）帶原本的代碼與訊息，模型才知道該怎麼跟使用者說。
+    if (err?.code && typeof err.code === 'string' && err.status === 400) {
+      return { error: err.message, errorCode: err.code };
+    }
     return { error: `執行工具發生錯誤: ${err.message}`, errorCode: 'TOOL_EXECUTION_FAILED' };
   }
 }
@@ -989,6 +1209,17 @@ async function replyToScheduleAction(identity, message, args, options, ctx) {
   const reply = result.message ?? result.error ?? '已將操作交給目前課表處理。';
   await save(identity, message, reply);
   return { reply, intent: 'manage_schedule', data: result.scheduleAction ? result : null };
+}
+
+function describeTopicOutcome(term, schedule) {
+  const wanted = String(term ?? '').trim().toLowerCase();
+  if (!wanted) return '';
+  const matched = schedule.filter(course => [course.name, course.description, ...(Array.isArray(course.ragTag) ? course.ragTag : [course.ragTag])]
+    .some(text => String(text ?? '').toLowerCase().includes(wanted)));
+  if (matched.length > 0) {
+    return `「${term}」排入了${[...new Set(matched.map(course => `「${course.name}」`))].join('、')}。`;
+  }
+  return `這次沒有排入和「${term}」有關的課，可能和其他課衝堂、學分已滿或不在你能修的範圍；可以先查課，再指定要加入的班次。`;
 }
 
 async function applyChatPreference(identity, action, options) {
@@ -1057,7 +1288,12 @@ async function applyChatPreference(identity, action, options) {
     && result.schedule.some(course => course.formallyRequired && !args.scheduleOptions.includeCategories.includes(course.category))) {
     requiredNotes.push('本人必修仍保留，課程類別條件已用於可選課。');
   }
-  return replyWith(['已依你剛才的條件重新排課。', ...requiredNotes].join(''), {
+  // 「這次想排西班牙文的課」：主題只是加分，不保證排得進去，要明說結果（2026-12-05 百題實測：
+  // 只回「已依你剛才的條件重新排課」，使用者看不出西班牙文有沒有排進來）。
+  const topicNotes = toolName === 'update_topic_interests'
+    ? (args.addTerms ?? []).map(term => describeTopicOutcome(term, result.schedule ?? []))
+    : [];
+  return replyWith(['已依你剛才的條件重新排課。', ...topicNotes, ...requiredNotes].join(''), {
     ...updated, intent: 'run_csp_scheduler', data: result,
   });
 }
@@ -1283,8 +1519,12 @@ export async function handleChat(identity, message, planningContext = null, opti
       }
 
       // Interpret a preference change before considering a simultaneous solver call.
+      // 「我想學投資理財」「I want to learn Japanese」是在找課，不是要改排課主題（2026-12-05 百題實測：
+      // 模型呼叫 update_topic_interests，使用者只被問「這次還是以後」，沒有查到任何課）。
+      // 句子沒有提到排課、偏好或興趣時，不走偏好流程，請模型改查課。
+      const topicIsCourseSearch = !TOPIC_PLAN_CUE.test(message);
       const preferenceDraft = toolCalls.find(call => call.name === 'update_preferences'
-        || call.name === 'update_topic_interests');
+        || (call.name === 'update_topic_interests' && !topicIsCourseSearch));
       if (preferenceDraft) {
         const submitted = parseToolArguments(preferenceDraft.arguments);
         const changes = submitted && (preferenceDraft.name === 'update_preferences' ? cleanPreferenceArgs(submitted) : submitted);
@@ -1303,6 +1543,17 @@ export async function handleChat(identity, message, planningContext = null, opti
 
         // 一回合最多查 MAX_COURSE_QUERIES_PER_TURN 次課程（2026-10-15 Persona 實測：一個問題連查 20 次、等 95 秒）。
         // 超過時不執行、也不記成失敗的操作（否則忠實度檢查會要求回答揭露「操作失敗」），只請模型用已查到的結果回答。
+        if (call.name === 'update_topic_interests' && topicIsCourseSearch) {
+          input.push({
+            type: 'function_call_output',
+            call_id: call.call_id,
+            output: JSON.stringify(buildToolResultEnvelope(call.name, {
+              notice: '使用者沒有提到排課、偏好或興趣，只是想找課。沒有寫入任何主題。'
+                + '請改用 query_course_db 查這個主題的課（必要時用 keywords 拆成具體科目），再回答查到的課。',
+            })),
+          });
+          continue;
+        }
         if (COURSE_QUERY_TOOLS.has(call.name) && ++courseQueryCount > MAX_COURSE_QUERIES_PER_TURN) {
           input.push({
             type: 'function_call_output',
@@ -1368,6 +1619,11 @@ export async function handleChat(identity, message, planningContext = null, opti
           result: modelResult,
           dataSource: toolEnvelope.dataSource,
           operationKey,
+          searchTerms: args && typeof args === 'object'
+            ? [args.keyword, ...(Array.isArray(args.keywords) ? args.keywords : []), args.tag, args.offeringClass, args.location,
+              // 「全校有、但你不能修」的課名：回答會說「你能修的課裡沒有 X」，不是捏造。
+              ...(modelResult?.outsideScope?.examples ?? []).flatMap(course => [course.name, course.offeringClass])]
+            : [],
         });
         const outputStr = JSON.stringify(toolEnvelope);
         logger.info('工具執行完成', { label: 'ToolCall_Result', outputLength: outputStr.length });

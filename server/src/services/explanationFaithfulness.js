@@ -16,7 +16,7 @@ import {
 
 const COURSE_LIST_KEYS = Object.freeze([
   'schedule', 'draftSchedule', 'unscheduledCourses', 'watchedCourses',
-  'excludedCoursesSample', 'courses', 'results',
+  'excludedCoursesSample', 'courses', 'results', 'similarCourses',
 ]);
 
 // 每個 bucket 對應的證據角色（roadmap #41）。`courses`／`results`／直接回傳單一
@@ -33,6 +33,10 @@ const COURSE_LIST_ROLES = Object.freeze({
 });
 const DEFAULT_ROLE = 'candidate';
 const NON_RECOMMENDING_ROLES = new Set(['excluded', 'unscheduled']);
+// 備用回答可以列出的課：只限這些工具查回來的（查課、找替代課、涼課排行）。
+const QUERY_SOURCE_TOOLS = new Set(['query_course_db', 'find_replacement_courses', 'get_easy_courses']);
+export const CLARIFY_FALLBACK = '我不太確定你想找什麼。可以說具體一點嗎？例如課名、想學的主題、時段，或想對課表做什麼。';
+const NO_MATCH_FALLBACK = '這次沒有查到符合條件的課程。可以換個說法、放寬條件，或告訴我想學的具體科目。';
 
 const SUCCESS_PATTERNS = Object.freeze({
   run_csp_scheduler: /(?:已|成功).{0,10}(?:排好|排出|完成|產生).{0,6}課表|課表.{0,6}(?:已完成|產生成功)/u,
@@ -49,6 +53,8 @@ const ELIGIBILITY_CLAIM = /(?:確定|一定|可以|可)(?:直接)?修|符合(?:�
 // 句子在講「資格不符、不能修」時不是資格宣稱（先前「系統標示為資格不符，所以不推薦」被判成誇大資格）。
 const ELIGIBILITY_NEGATION = /資格不符|不符(?:合)?(?:修課)?資格|不能修|無法修|不可(?:以)?修|沒有(?:修課)?資格|資格待確認|資格尚未確認/u;
 const GRADUATION_CLAIM = /(?:確定|可以|可)?(?:計入|認列).{0,5}畢業學分|符合畢業(?:資格|要求)/u;
+// 「是否能計入畢業學分仍需向系辦確認」是保留說法，不是宣稱能認列（2026-12-05：Agent 轉述系外選修提醒時被誤判）。
+const GRADUATION_HEDGE = /不(?:會|能|可)?(?:計入|認列|算入|列入)|需(?:要)?(?:再)?向.{0,6}確認|仍需(?:要)?確認|是否(?:能|可以|可|會)?(?:計入|認列|算)|不一定|不確定|尚未確認|無法確認|待確認/u;
 // 「N 學分…畢業」只在講門檻（才能／即可／就能畢業）時算；「其中體育 1 學分不計入畢業學分」是方案的事實，不是畢業規則。
 const GRADUATION_RULE_CLAIM = /(?:畢業(?:門檻|要求).{0,12}(\d+)\s*學分)|(\d+)\s*學分.{0,12}(?:才能|即可|就能|就可以|可以)畢業/u;
 const PREFERENCE_CLAIM = /(?:符合|命中|配合).{0,8}(?:你的|使用者)?偏好|因為.{0,12}偏好.{0,8}(?:推薦|選入)/u;
@@ -118,6 +124,8 @@ const VERB_OBJECT_SPAN = /(?:推薦|加選)\s*([一-鿿]{2,12})(?=[，。；、]
 //     這些通用詞組就不算特定課名；這裡只放「至少兩個字的通用詞組」，不放
 //     單一後綴詞，避免上面那個問題。
 const GENERIC_COURSE_PHRASES_EXACT = new Set([
+  // 評價統計、時段、資格的用詞（2026-12-05 百題實測：「甜度」「難度」「下午」「可修」被當成課名）。
+  '分類', '類別', '課程類別', '甜度', '涼度', '難度', '推薦度', '評價', '可修', '不可修', '上午', '下午', '晚上', '早上', '中午', '先看', '畢業認列',
   '課表', '偏好', '資格', '畢業學分', '未知', '待確認', '沒有評價',
   '課程', '概論', '導論', '實習', '實驗', '專題',
   // 「推薦原因」是這個系統自己的常用詞彙（recommendationReason），動賓片語
@@ -217,6 +225,11 @@ function normalizeText(value) {
   return String(value ?? '').trim();
 }
 
+// 比對課名用：全形括號換成半形、去掉空白（「西班牙文（一）」與「西班牙文(一)」是同一門課）。
+function normalizeCourseName(value) {
+  return String(value ?? '').replace(/（/gu, '(').replace(/）/gu, ')').replace(/\s+/gu, '');
+}
+
 // Markdown 強調符號不是課名的一部分：「**社會企業實作專題**」先前因為前面黏著 ** 被判成捏造課程。
 function stripMarkdownEmphasis(value) {
   return String(value ?? '').replace(/\*\*|__|`/g, '');
@@ -231,9 +244,11 @@ function normalizeCourse(raw, role = null) {
   const reason = course.recommendationReason && typeof course.recommendationReason === 'object'
     ? course.recommendationReason
     : null;
-  const rankedReviewEvidence = Number(course.reviewCount) > 0
+  // 查課結果把評價統計放在 reviews，評價查詢的結果用 count；兩者都是真的評價資料（2026-12-05）。
+  const reviewCount = Number(course.reviewCount ?? course.reviews?.reviewCount ?? (Array.isArray(course.topKeywords) ? course.count : undefined));
+  const rankedReviewEvidence = reviewCount > 0
     ? {
-      reviewCount: Number(course.reviewCount),
+      reviewCount,
       positiveRatio: course.positiveRatio ?? null,
       adjustedEasiness: course.adjustedEasiness ?? null,
       easiness: course.easiness ?? null,
@@ -254,14 +269,40 @@ function normalizeCourse(raw, role = null) {
       : course.countsTowardGraduation === false ? false : null,
     reviewEvidence: course.reviewEvidence ?? reason?.reviewEvidence ?? rankedReviewEvidence,
     recommendationReason: reason,
-    dataSources: Array.isArray(reason?.dataSources) ? [...reason.dataSources] : [],
+    dataSources: Array.isArray(reason?.dataSources)
+      ? [...reason.dataSources]
+      : reviewCount > 0 ? ['Course_Reviews'] : [],
     // roadmap #41：被排課器排除或未排入的課，不該被回覆講成推薦——見
     // `auditExcludedCourseRecommended()`。`exclusionReason` 只有 `excluded`
     // bucket 的項目會帶（`agentService.js` 的 `excludedCoursesSample` 在
     // `compactCourse()` 之外另外附了 `reason`），其餘角色一律是 null。
     evidenceRoles: role ? [role] : [],
     exclusionReason: normalizeText(course.reason) || null,
+    // 課名以外、回答可能原文引用的課程文字：開課班級、教室、主題標籤、說明、評分方式、評價摘要。
+    // 回答用引號引用這些文字（「應用外語選修」「工319」「老師很好」）不是在捏造課名（2026-12-05 百題實測）。
+    contextTexts: collectContextTexts(course),
+    // 修正回答的模型只看得到帳本：沒有這些欄位時，它會說「資料沒有考試資訊」，
+    // 和查課時用的「沒有期中考」篩選互相矛盾（2026-12-05 百題實測 #90）。
+    facts: collectCourseFacts(course),
   };
+}
+
+const COURSE_FACT_FIELDS = ['hasMidterm', 'hasFinalExam', 'hasTeamwork', 'hasPresentation', 'isEnglishTaught', 'location', 'offeringClass', 'department'];
+function collectCourseFacts(course) {
+  const facts = Object.fromEntries(COURSE_FACT_FIELDS
+    .filter(key => course[key] !== undefined && course[key] !== null && course[key] !== '')
+    .map(key => [key, course[key]]));
+  return Object.keys(facts).length > 0 ? facts : null;
+}
+
+function collectContextTexts(course) {
+  const reviews = course.reviews ?? course.reviewFacets ?? null;
+  return [
+    course.offeringClass, course.department, course.className, course.location,
+    ...asArray(course.tags ?? course.ragTag),
+    course.description, course.prerequisites, course.assessment, course.assessmentSummary, course.scopeReason,
+    ...asArray(reviews?.summaries), ...asArray(reviews?.keywords), ...asArray(course.topKeywords), course.summary,
+  ].filter(value => typeof value === 'string' && value.trim()).map(value => normalizeCourseName(value));
 }
 
 function collectCourses(result) {
@@ -291,8 +332,12 @@ function mergeCourse(previous, next) {
   if (!previous) return next;
   const merged = { ...previous };
   for (const [key, value] of Object.entries(next)) {
-    if (key === 'dataSources' || key === 'evidenceRoles') {
+    if (key === 'dataSources' || key === 'evidenceRoles' || key === 'sourceTools' || key === 'contextTexts') {
       merged[key] = [...new Set([...(previous[key] ?? []), ...(value ?? [])])];
+      continue;
+    }
+    if (key === 'facts') {
+      merged.facts = value || previous.facts ? { ...(previous.facts ?? {}), ...(value ?? {}) } : null;
       continue;
     }
     if (value !== null && value !== undefined && value !== '') merged[key] = value;
@@ -302,7 +347,7 @@ function mergeCourse(previous, next) {
 
 export function createEvidenceLedger() {
   return {
-    tools: [], courses: [], courseIndex: new Map(), operations: [],
+    tools: [], courses: [], courseIndex: new Map(), operations: [], searchTerms: [],
   };
 }
 
@@ -343,8 +388,13 @@ export function recordToolEvidence(ledger, {
   result,
   dataSource = null,
   operationKey = null,
+  searchTerms = [],
 } = {}) {
   const target = ledger ?? createEvidenceLedger();
+  // 這一輪查課用的關鍵字。回答引用自己查過的詞（「有沒有「健身」相關的課」）不是在捏造課名（2026-12-05）。
+  // 只在記憶體裡供本輪核對，不寫進日誌。
+  target.searchTerms = [...(target.searchTerms ?? []), ...asArray(searchTerms)
+    .filter(term => typeof term === 'string' && term.trim()).map(term => normalizeCourseName(term))];
   const malformed = result === null || result === undefined || typeof result !== 'object';
   const status = result?.pendingConfirmation
     ? 'pending'
@@ -362,10 +412,16 @@ export function recordToolEvidence(ledger, {
     errorCode: malformed ? 'MALFORMED_TOOL_RESULT' : normalizeText(result?.errorCode) || null,
     dataSource,
     solverStatus: normalizeText(result?.solver?.status) || null,
+    // 修正回答的模型只看得到帳本：工具給的說明與「全校有、但不在你能修範圍」的課要一起帶上，
+    // 否則它會改寫成「資料中沒有這門課」（2026-12-05 百題實測 #64）。
+    notice: malformed ? null : normalizeText(result?.message) || null,
+    outsideScope: malformed ? null : result?.outsideScope ?? null,
   });
   target.operations = buildOperations(target.tools);
 
   for (const course of collectCourses(result)) {
+    // 記下這門課是哪個工具帶進來的：備用回答只列「查詢」帶回的課，不拿課表或排除清單充數（2026-12-05）。
+    course.sourceTools = toolName ? [toolName] : [];
     if (!course.dataSources.includes('Course_Sections')) course.dataSources.push('Course_Sections');
     if (toolName === 'search_dcard_reviews' && Number(result?.count) > 0) {
       course.reviewEvidence = result;
@@ -480,7 +536,7 @@ function evaluateCandidate(sentence, candidate, facts, mentionText) {
   if (ELIGIBILITY_CLAIM.test(sentence) && !ELIGIBILITY_NEGATION.test(sentence) && candidate.eligibility !== 'eligible') {
     contradictions.push({ code: 'ELIGIBILITY_OVERCLAIM', message: `「${candidate.name}」的修課資格尚未確認。` });
   }
-  if (GRADUATION_CLAIM.test(sentence) && candidate.countsTowardGraduation !== true) {
+  if (GRADUATION_CLAIM.test(sentence) && !GRADUATION_HEDGE.test(sentence) && candidate.countsTowardGraduation !== true) {
     contradictions.push({ code: 'GRADUATION_OVERCLAIM', message: `「${candidate.name}」沒有確定的畢業學分認列證據。` });
   }
   if (PREFERENCE_CLAIM.test(sentence) && (candidate.recommendationReason?.matchedPreferences ?? []).length === 0) {
@@ -543,8 +599,8 @@ function auditCourseReference(sentence, reference, claims, violations) {
   return [best.candidate];
 }
 
-function buildKnownCourseNames(courses) {
-  return new Set(courses.flatMap(course => [
+function buildKnownCourseNames(courses, searchTerms = []) {
+  const names = new Set(courses.flatMap(course => [
     course.name,
     course.catalogCourseCode,
     ...(course.recommendationReason?.matchedPreferences ?? []).map(item => (
@@ -553,18 +609,40 @@ function buildKnownCourseNames(courses) {
     ...(course.recommendationReason?.alternativesRejected?.candidates ?? []).flatMap(item => [
       item?.name, item?.catalogCourseCode, item?.courseCode,
     ]),
-  ]).filter(Boolean).map(normalizeText));
+  ]).filter(Boolean).map(normalizeCourseName));
+  for (const term of searchTerms) names.add(term);
+  const contexts = courses.flatMap(course => course.contextTexts ?? []);
+  return { names, contexts, has: value => names.has(normalizeCourseName(value)) };
 }
+
+// 描述條件的片段（「沒有期中考」「不用分組」「最貼近人文社會」「依評價」）不是課名。
+const DESCRIPTIVE_PREFIX = /^(?:度|少(?!年)|沒有|不用|不要|不需|零|想(?:修|要|上|找)|查詢|最(?!佳)|比較|依照?|很)/u;
+// 引號後面接「等條件」「縮小範圍」：前面一串引號都是建議的篩選條件（「下午」「不要分組」等條件縮小範圍）。
+const CONDITION_LIST_AFTER = /^[^。]*?(?:等|這類|之類的?)?(?:條件|方式)(?:來|再)?(?:縮小|篩選|查)|^[^。]*?縮小範圍/u;
+// 「推薦度 4 分以上」「3 學分以下」是篩選門檻。
+const THRESHOLD_SPAN = /\d\s*(?:分|學分|則|節)?\s*(?:以上|以下|以內)/u;
 
 function auditFabricatedCourseSpans(sentence, known, violations, userMessage = '') {
   for (const span of extractCourseShapedSpans(sentence, { userMessage })) {
     if (known.has(span)) continue;
     if (isGenericCoursePhrase(span)) continue;
+    if (DESCRIPTIVE_PREFIX.test(span) || THRESHOLD_SPAN.test(span)) continue;
+    // 「英文等語言課程」「日文等課」：「等」後面接一類課，是在講類別。
+    if (/等.{0,6}(?:課程|課)$/u.test(span)) continue;
+    const at = sentence.indexOf(span);
+    if (at >= 0 && CONDITION_LIST_AFTER.test(sentence.slice(at + span.length))) continue;
+    const compact = normalizeCourseName(span);
+    // 「語言課程」「商管類課」：主題詞來自使用者的話，是在講一類課，不是課名。
+    const topic = compact.replace(/(?:相關|類)?(?:課程|課)$/u, '');
+    if (topic !== compact && topic && normalizeCourseName(userMessage).includes(topic)) continue;
+    // 課名的一段（「POINTS OF NO RETURN」）、或課程資料裡的其他文字（班級、教室、標籤、評價摘要）。
+    if (compact.length >= 4 && [...known.names].some(name => name.includes(compact))) continue;
+    if (known.contexts.some(text => text === compact || (compact.length >= 3 && text.includes(compact)))) continue;
     // 「人生哲學等課程」是「人生哲學這類課」，課名本體是「人生哲學」。
     const base = span.replace(/等(?:課程|課)$/u, '');
     if (base !== span && known.has(base)) continue;
     // 「校外專業實習(三)」被切在「實習」：已知課名有「片段＋括號序號」就算同一門課。
-    if ([...known].some(name => name.startsWith(`${span}(`) || name.startsWith(`${span}（`))) continue;
+    if ([...known.names].some(name => name.startsWith(`${compact}(`))) continue;
     addViolation(violations, 'UNSUPPORTED_COURSE', `回答提到工具結果中不存在的課程「${span}」。`, sentence, null);
   }
 }
@@ -637,7 +715,7 @@ export function validateFaithfulnessReply(reply, ledger, { userMessage = '' } = 
 
   auditToolOutcomes(text, operations, violations);
 
-  const known = buildKnownCourseNames(courses);
+  const known = buildKnownCourseNames(courses, ledger?.searchTerms ?? []);
   let carryOver = null;
   for (const sentence of splitSentences(text)) {
     const resolved = resolveCourseReferences(sentence, courses, { carryOver });
@@ -743,7 +821,20 @@ export function buildSafeFaithfulnessFallback(ledger, { userMessage = '', origin
       ? courses.filter(course => course.name && original.includes(course.name)
         && !(course.evidenceRoles?.length > 0 && course.evidenceRoles.every(role => NON_RECOMMENDING_ROLES.has(role))))
       : [];
-    const chosen = mentioned.length > 0 ? mentioned : courses;
+    const recommendable = course => !(course.evidenceRoles?.length > 0
+      && course.evidenceRoles.every(role => NON_RECOMMENDING_ROLES.has(role)));
+    // 這一輪有查課：只列查回來的課，查不到就說查不到——不拿課表或排除清單的課充數（2026-12-05 使用者回報
+    // 問語言課卻列出課表上的課）。這一輪沒查課（例如在問排課結果）：照舊列帳本裡的課。
+    const queriedThisTurn = (ledger?.tools ?? []).some(tool => QUERY_SOURCE_TOOLS.has(tool.toolName));
+    const queried = courses.filter(course => (course.sourceTools ?? []).some(tool => QUERY_SOURCE_TOOLS.has(tool))
+      && recommendable(course));
+    // 這一輪沒有呼叫任何工具、原回答也沒提到任何課：列課表上的課和問題無關（2026-12-05 百題實測：
+    // 「什麼什麼文的也有吧??」「？？？」都被換成課表清單），改請使用者說清楚。
+    if (mentioned.length === 0 && (ledger?.tools ?? []).length === 0) return CLARIFY_FALLBACK;
+    const chosen = mentioned.length > 0 ? mentioned
+      : queriedThisTurn ? queried
+        : courses.filter(recommendable);
+    if (chosen.length === 0) return NO_MATCH_FALLBACK;
     const asksForReason = REASON_QUESTION.test(userMessage);
     // 使用者沒問評價時不主動提「涼不涼」——先前每一則備援回答都附上這句，與問題無關。
     const asksForReviews = /評價|涼|甜|好拿分/u.test(userMessage);

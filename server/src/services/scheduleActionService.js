@@ -140,12 +140,44 @@ async function resolveCourse({ value, query, field, candidates }, lookupCourses,
   };
 }
 
-export async function prepareScheduleAction(args, ctx, { lookupCourses, searchCourses, recordFeedback }) {
+// 「換成別的課」「換成一門星期一的系外課」：替代對象是描述不是課名。從描述取出分類與星期，
+// 交給找替代課的流程（2026-12-05 百題實測：原本把「別的課」當課名查，回「找不到符合的班次」）。
+const WEEKDAY_WORDS = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7 };
+export function replacementFiltersFrom(text) {
+  const query = trim(text);
+  const filters = {};
+  const category = ['系外選修', '核心選修', '一般選修', '通識'].find(name => query.includes(name))
+    ?? (/系外|外系/u.test(query) ? '系外選修' : null);
+  if (category) filters.category = category;
+  const day = /(?:星期|禮拜|週|周)([一二三四五六日天])/u.exec(query);
+  if (day) filters.dayOfWeek = WEEKDAY_WORDS[day[1]];
+  const credits = /(\d)\s*學分/u.exec(query);
+  if (credits) filters.credits = Number(credits[1]);
+  return filters;
+}
+
+async function offerReplacements(course, targetQuery, findReplacements) {
+  if (typeof findReplacements !== 'function') return null;
+  const found = await findReplacements(sectionIdOf(course), replacementFiltersFrom(targetQuery));
+  const candidates = found?.candidates ?? [];
+  if (found?.error || candidates.length === 0) {
+    return { error: `目前找不到能替換「${course.name}」的課（已排除衝堂與不能修的班次）。可以放寬條件，或直接告訴我想換成哪一門。`,
+      resolvedSectionId: sectionIdOf(course) };
+  }
+  const items = candidates.slice(0, 8).map(item => ({ sectionId: sectionIdOf(item), label: showCourse(item) }));
+  return {
+    choice: { kind: 'section', field: 'targetSectionId', items },
+    resolvedSectionId: sectionIdOf(course),
+    message: [`這些課可以替換「${course.name}」（不衝堂、你能修），要換成哪一門？`,
+      ...items.map((item, index) => `${index + 1}. ${item.label}`)].join('\n'),
+  };
+}
+
+export async function prepareScheduleAction(args, ctx, { lookupCourses, searchCourses, recordFeedback, findReplacements, searchCatalog }) {
   const { action } = args;
   if (!SCHEDULE_ACTIONS.includes(action)) return { error: '請指定要對課表做的操作。' };
-  if (!['compare', 'check'].includes(action) && /^(?:如果|假如|假設)|會怎樣|有什麼影響|怎麼操作/u.test(ctx.userMessage ?? '')) {
-    return { error: '你是在詢問結果，我先保留目前狀態。要實際套用時，再告訴我想執行的操作。' };
-  }
+  // 「如果……會怎樣」這類假設問題由模型依工具說明判斷、不呼叫這個工具（2026-12-05 使用者選做法 A）。
+  // 先前用字詞擋下，連「如果可以的話幫我關注 X」這種真的要操作的句子也被擋。
   const planning = ctx.planningContext;
   if (!planning && !['watch', 'unwatch'].includes(action)) return { error: '目前無法核對課表，請在首頁開啟課表後再試。' };
   const current = planning?.currentCourses ?? [];
@@ -202,8 +234,17 @@ export async function prepareScheduleAction(args, ctx, { lookupCourses, searchCo
 
   const input = { value: args.sectionId, query: args.courseQuery, field: 'sectionId' };
   const isCurrent = CURRENT_COURSE_ACTIONS.has(action) || action === 'swap';
-  const found = await resolveCourse({ ...input, ...(isCurrent ? { candidates: current } : {}) },
+  let found = await resolveCourse({ ...input, ...(isCurrent ? { candidates: current } : {}) },
     lookupCourses, searchCourses, ctx.studentScope);
+  // 關注只是放到課表上比較，不能修的課也可以關注；學生範圍找不到時查全校（2026-12-05 使用者決定）。
+  let outsideScope = false;
+  if (!found.course && !found.choice && ['watch', 'unwatch'].includes(action) && typeof searchCatalog === 'function') {
+    const wide = await resolveCourse(input, lookupCourses, keyword => searchCatalog(keyword), null);
+    if (wide.course || wide.choice) {
+      found = wide;
+      outsideScope = true;
+    }
+  }
   if (!found.course) return found;
   const course = found.course;
   if (action === 'avoid' && !['temporary', 'saved'].includes(args.scope)) {
@@ -216,13 +257,26 @@ export async function prepareScheduleAction(args, ctx, { lookupCourses, searchCo
     return { error: '這個班次的開課學期或修課資格不符合，未加入課表。' };
   }
   if (action === 'swap') {
-    const target = await resolveCourse({ value: args.targetSectionId, query: args.targetQuery, field: 'targetSectionId' },
-      lookupCourses, searchCourses, ctx.studentScope);
+    const target = positive(args.targetSectionId) || trim(args.targetQuery)
+      ? await resolveCourse({ value: args.targetSectionId, query: args.targetQuery, field: 'targetSectionId' },
+        lookupCourses, searchCourses, ctx.studentScope)
+      : { error: 'missing' };
+    if (!target.course && !target.choice) {
+      const offered = await offerReplacements(course, args.targetQuery, findReplacements);
+      if (offered) return offered;
+    }
     if (!target.course) return { ...target, resolvedSectionId: sectionIdOf(course) };
     if (!isActiveTermCourse(target.course) || annotateCourseCategory(target.course, ctx.studentScope).eligibility === 'ineligible') {
       return { error: '替代班次的開課學期或修課資格不符合，未換課。' };
     }
     return ready({ sectionId: sectionIdOf(course), course, target: target.course });
+  }
+  if (outsideScope && action === 'watch') {
+    const eligible = annotateCourseCategory(course, ctx.studentScope).eligibility !== 'ineligible';
+    return {
+      ...ready({ sectionId: sectionIdOf(course), course, scope: args.scope, reason: null }),
+      message: `已關注「${course.name}」。這門課不在你能修的範圍${eligible ? '' : '（修課資格不符）'}，只能放在課表上比較，不能加選。`,
+    };
   }
   return ready({ sectionId: sectionIdOf(course), course, scope: args.scope, reason: FEEDBACK_REASONS.has(args.reason) ? args.reason : null });
 }

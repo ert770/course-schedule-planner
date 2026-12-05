@@ -73,22 +73,42 @@ describe('AG2 run_csp_scheduler 的曝光來源由伺服器決定', () => {
   });
 });
 
-describe('AG3 課程查詢結果長度上限', () => {
-  test('超過 10 筆時只回前 10 筆', async () => {
+describe('AG3 課程查詢結果：物件格式、總筆數與截斷提示（2026-12-05）', () => {
+  test('超過 10 筆時只回前 10 筆，並附總筆數與截斷提示', async () => {
     const many = Array.from({ length: 25 }, (_, i) => ({ id: i + 1, name: `課程${i + 1}` }));
     const result = await executeAgentTool('query_course_db', { keyword: '課' }, ctx, {
       searchCourses: () => many,
     });
 
-    assert.equal(result.length, 10);
-    assert.equal(result[0].id, 1);
+    assert.equal(result.courses.length, 10);
+    assert.equal(result.courses[0].sectionId, 1);
+    assert.equal(result.totalCount, 25);
+    assert.equal(result.truncated, true);
+    assert.match(result.message, /共 25 筆/u);
   });
 
-  test('未超過上限時原樣回傳', async () => {
-    const few = [{ id: 1, name: '計算機概論' }];
+  test('未超過上限時全部回傳，truncated 為 false', async () => {
+    const few = [{ id: 1, name: '計算機概論', location: '資電101', reviewFacets: { reviewCount: 2, avgSweetness: 4, avgCoolness: 3, avgDifficulty: 2, avgRecommend: 4, summaries: ['不錯'], keywords: [] } }];
     const result = await executeAgentTool('query_course_db', {}, ctx, { searchCourses: () => few });
 
-    assert.deepEqual(result, few);
+    assert.equal(result.totalCount, 1);
+    assert.equal(result.truncated, false);
+    assert.equal(result.courses[0].name, '計算機概論');
+    assert.equal(result.courses[0].location, '資電101');
+    assert.equal(result.courses[0].reviews.sweetness, 4);
+  });
+
+  test('查不到時 message 要求照實說查不到', async () => {
+    const result = await executeAgentTool('query_course_db', { keyword: '量子魔法' }, ctx, { searchCourses: () => [] });
+    assert.equal(result.totalCount, 0);
+    assert.match(result.message, /查不到/u);
+  });
+
+  test('不能修的課不回給模型', async () => {
+    const list = [{ id: 1, name: 'A', eligibility: 'ineligible' }, { id: 2, name: 'B', eligibility: 'eligible' }];
+    const result = await executeAgentTool('query_course_db', {}, ctx, { searchCourses: () => list });
+    assert.deepEqual(result.courses.map(course => course.sectionId), [2]);
+    assert.equal(result.totalCount, 1);
   });
 
   test('查詢帶入伺服器算出的 studentScope，不由模型提供', async () => {
@@ -99,24 +119,96 @@ describe('AG3 課程查詢結果長度上限', () => {
 
     assert.equal(scope, ctx.studentScope);
   });
-});
 
-describe('AG4 評價查詢', () => {
-  test('找不到課程時回傳 error，不得自行補一個評價', async () => {
-    const result = await executeAgentTool('search_dcard_reviews', { keyword: '不存在' }, ctx, {
-      searchCourses: () => [],
-    });
-
-    assert.deepEqual(result, { error: '找不到該課程的評價', errorCode: 'REVIEWS_NOT_FOUND' });
+  test('超出範圍回 INVALID_COURSE_QUERY', async () => {
+    for (const args of [{ dayOfWeek: 8 }, { dayOfWeek: -1 }, { period: 15 }, { credits: 2.5 }, { targetGrade: 9 }, { minSweetness: 7 }]) {
+      const result = await executeAgentTool('query_course_db', args, ctx, { searchCourses: () => { throw new Error('不應查詢'); } });
+      assert.equal(result.errorCode, 'INVALID_COURSE_QUERY', JSON.stringify(args));
+    }
+    const ok = await executeAgentTool('query_course_db', { dayOfWeek: 6 }, ctx, { searchCourses: () => [] });
+    assert.equal(ok.totalCount, 0);
   });
 
-  test('找到課程時附上課程名稱，方便模型指名回覆', async () => {
+  test('模型填滿的佔位值（null、空字串、0、空陣列）當成沒填，不縮小查詢', async () => {
+    let received;
+    await executeAgentTool('query_course_db', {
+      keyword: '西班牙文', code: '', instructor: '', period: 0, credits: 0, dayOfWeek: 0, category: null,
+      language: null, keywords: [], hasMidterm: null, minSweetness: null, location: '',
+    }, ctx, { searchCourses: args => { received = args; return []; } });
+    assert.deepEqual(received, { keyword: '西班牙文' });
+  });
+
+  test('不支援的分類回 INVALID_COURSE_CATEGORY 並列出可用分類', async () => {
+    const result = await executeAgentTool('query_course_db', { category: '體育' }, ctx, { searchCourses: () => [] });
+    assert.equal(result.errorCode, 'INVALID_COURSE_CATEGORY');
+    assert.match(result.error, /通識/u);
+  });
+
+  test('keywords 超過 8 個回錯誤', async () => {
+    const result = await executeAgentTool('query_course_db', { keywords: Array.from({ length: 9 }, (_, i) => `k${i}`) }, ctx, { searchCourses: () => [] });
+    assert.equal(result.errorCode, 'INVALID_COURSE_QUERY');
+  });
+
+  test('查課的已知錯誤帶原本的代碼，不包成籠統的執行錯誤', async () => {
+    const error = Object.assign(new Error('缺少班級資料，請先匯入學生班級再搜尋課程。'), { code: 'CLASS_NAME_REQUIRED', status: 400 });
+    const result = await executeAgentTool('query_course_db', {}, ctx, { searchCourses: () => { throw error; } });
+    assert.equal(result.errorCode, 'CLASS_NAME_REQUIRED');
+  });
+});
+
+describe('AG4 評價查詢：全校範圍、多門課要使用者選（2026-12-05）', () => {
+  test('找不到課程時回傳 error，不得自行補一個評價', async () => {
+    const result = await executeAgentTool('search_dcard_reviews', { keyword: '不存在' }, ctx, {
+      searchCatalog: () => [],
+    });
+
+    assert.equal(result.errorCode, 'REVIEWS_NOT_FOUND');
+  });
+
+  test('空白關鍵字回 REVIEW_KEYWORD_REQUIRED，不回任一門課的評價', async () => {
+    const result = await executeAgentTool('search_dcard_reviews', { keyword: '  ' }, ctx, {
+      searchCatalog: () => { throw new Error('不應查詢'); },
+    });
+    assert.equal(result.errorCode, 'REVIEW_KEYWORD_REQUIRED');
+  });
+
+  test('只有一門課時附上課程名稱', async () => {
     const result = await executeAgentTool('search_dcard_reviews', { keyword: '演算法' }, ctx, {
-      searchCourses: () => [{ id: 7, name: '演算法' }],
+      searchCatalog: () => [{ id: 7, name: '演算法', catalogCourseCode: 'IECS1' }, { id: 8, name: '演算法', catalogCourseCode: 'IECS1' }],
       sentimentSummary: id => ({ courseId: id, positive: 3 }),
     });
 
-    assert.deepEqual(result, { courseId: 7, positive: 3, courseName: '演算法' });
+    assert.deepEqual(result, { courseId: 7, positive: 3, courseName: '演算法', catalogCourseCode: 'IECS1' });
+  });
+
+  test('多門課時回 needsChoice，不默默取第一門；課名完全相符的優先', async () => {
+    const list = [
+      { id: 1, name: '智慧物聯網實務應用', catalogCourseCode: 'A1' },
+      { id: 2, name: '人工智慧入門與省思', catalogCourseCode: 'A2' },
+    ];
+    const choice = await executeAgentTool('search_dcard_reviews', { keyword: '智慧' }, ctx, {
+      searchCatalog: () => list, sentimentSummary: () => { throw new Error('不應查評價'); },
+    });
+    assert.equal(choice.needsChoice, true);
+    assert.equal(choice.candidates.length, 2);
+
+    const exact = await executeAgentTool('search_dcard_reviews', { keyword: '人工智慧入門與省思' }, ctx, {
+      searchCatalog: () => [...list, { id: 3, name: '人工智慧入門與省思實作', catalogCourseCode: 'A3' }],
+      sentimentSummary: id => ({ courseId: id }),
+    });
+    assert.equal(exact.courseId, 2);
+  });
+});
+
+describe('AG4b 涼課排行：學生範圍與筆數上下限（2026-12-05）', () => {
+  test('帶入學生範圍，limit 限制在 1～20', async () => {
+    const calls = [];
+    const easyCourses = async (limit, options) => { calls.push({ limit, scope: options?.scope }); return []; };
+    for (const limit of [undefined, 0, -1, 3, 500, 2.5]) {
+      await executeAgentTool('get_easy_courses', limit === undefined ? {} : { limit }, ctx, { easyCourses });
+    }
+    assert.deepEqual(calls.map(call => call.limit), [10, 10, 10, 3, 20, 10]);
+    assert.ok(calls.every(call => call.scope === ctx.studentScope));
   });
 });
 
@@ -613,8 +705,8 @@ describe('AG20 查課：分類用語不當關鍵字、可修的排前面（2026-
       { id: 13, eligibility: 'eligible' },
     ];
     const result = await executeAgentTool('query_course_db', {}, ctx, { searchCourses: () => list });
-    assert.deepEqual(result.slice(0, 3).map(item => item.id), [12, 13, 11]);
-    assert.equal(result.length, 10);
+    // 不能修的課不回給模型（2026-12-05），剩下的可修排在資格待確認前面。
+    assert.deepEqual(result.courses.map(item => item.sectionId), [12, 13, 11]);
     assert.deepEqual(rankByEligibility([{ id: 1 }, { id: 2, eligibility: 'eligible' }]).map(item => item.id), [2, 1]);
   });
 });
@@ -724,10 +816,19 @@ describe('AG22 課程主題偏好工具（ADR-037）', () => {
   test('get_topic_interests 帶 sectionId 給讀取服務，不寫入', async () => {
     let received;
     const result = await executeAgentTool('get_topic_interests', { sectionId: 7 }, ctx, {
+      lookupCourses: async ids => new Map(ids.map(id => [id, { id }])),
       readTopicInterests: async (_id, _prefs, options) => { received = options; return { selectedTopics: ['區塊鏈'] }; },
     });
     assert.deepEqual(received, { sectionId: 7 });
     assert.deepEqual(result.selectedTopics, ['區塊鏈']);
+  });
+
+  test('get_topic_interests 給不存在的 sectionId 回 SECTION_NOT_FOUND（2026-12-05）', async () => {
+    const result = await executeAgentTool('get_topic_interests', { sectionId: 999 }, ctx, {
+      lookupCourses: async () => new Map(),
+      readTopicInterests: async () => { throw new Error('不應讀取'); },
+    });
+    assert.equal(result.errorCode, 'SECTION_NOT_FOUND');
   });
 
   test('update_topic_interests 把參數原樣交給寫入服務', async () => {
@@ -739,4 +840,69 @@ describe('AG22 課程主題偏好工具（ADR-037）', () => {
     assert.deepEqual(received, args);
     assert.equal(result.success, true);
   });
+});
+
+describe('AG23 學生能修的範圍查不到時說明全校有沒有（2026-12-05）', () => {
+  test('全校有、但不在學生範圍：回 outsideScope，訊息要求說「你能修的課裡沒有」', async () => {
+    const result = await executeAgentTool('query_course_db', { keyword: '商用日語' }, ctx, {
+      searchCourses: async () => [],
+      searchCatalog: async filters => {
+        assert.equal(filters.category, undefined);
+        return [{ id: 1937, name: '商用日語', department: '外文四合', category: '選修' }];
+      },
+    });
+    assert.equal(result.totalCount, 0);
+    assert.equal(result.outsideScope.count, 1);
+    assert.equal(result.outsideScope.examples[0].name, '商用日語');
+    assert.match(result.message, /你能修的課裡/);
+  });
+
+  test('附上名稱相近、能修的課', async () => {
+    const seen = [];
+    const result = await executeAgentTool('query_course_db', { keyword: '商用日語' }, ctx, {
+      searchCourses: async filters => {
+        seen.push(filters);
+        if (filters.keyword === '日語') return [{ id: 2352, name: '觀光日語', eligibility: 'eligible' }];
+        return [];
+      },
+      searchCatalog: async () => [{ id: 1937, name: '商用日語', department: '外文四合' }],
+    });
+    assert.deepEqual(seen.slice(1).map(item => item.keyword), ['日語', '商用']);
+    assert.equal(result.similarCourses[0].name, '觀光日語');
+    assert.match(result.message, /similarCourses/);
+  });
+
+  test('學生範圍內有、但資格不符：理由寫修課資格不符', async () => {
+    const result = await executeAgentTool('query_course_db', { keyword: '研究方法' }, ctx, {
+      searchCourses: async () => [{ id: 5, name: '研究方法', eligibility: 'ineligible' }],
+      searchCatalog: async () => [],
+    });
+    assert.equal(result.outsideScope.reason, '修課資格不符');
+  });
+
+  test('全校也沒有：沒有 outsideScope', async () => {
+    const result = await executeAgentTool('query_course_db', { keyword: '量子魔法學' }, ctx, {
+      searchCourses: async () => [], searchCatalog: async () => [],
+    });
+    assert.equal(result.outsideScope, undefined);
+    assert.match(result.message, /查不到/);
+  });
+});
+
+test('AG24 只說「選修」時三種選修都算，本系的排前面（2026-12-05）', async () => {
+  const seen = [];
+  const result = await executeAgentTool('query_course_db', { category: '選修', hasTeamwork: false }, ctx, {
+    searchCourses: async filters => {
+      seen.push(filters);
+      return [
+        { id: 1, name: '外系課', category: '系外選修', eligibility: 'eligible' },
+        { id: 2, name: '必修課', category: '必修', eligibility: 'eligible' },
+        { id: 3, name: '本系選修', category: '一般選修', eligibility: 'eligible' },
+        { id: 4, name: '核心課', category: '核心選修', eligibility: 'eligible' },
+      ];
+    },
+  });
+  assert.equal(seen[0].category, undefined);
+  assert.equal(seen[0].hasTeamwork, false);
+  assert.deepEqual(result.courses.map(course => course.name), ['核心課', '本系選修', '外系課']);
 });
