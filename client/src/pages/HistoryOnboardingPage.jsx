@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import PreferenceJourneySteps from '../components/Layout/PreferenceJourneySteps';
 import { controlledBrowserAPI, courseHistoryAPI } from '../services/api';
+import { InlineLoading } from '../components/Loading/Loading';
 
 export default function HistoryOnboardingPage() {
   const navigate = useNavigate();
@@ -52,7 +53,7 @@ export default function HistoryOnboardingPage() {
               <Link className="course-card-action primary" to="/setup" replace>先設定排課偏好</Link>
             </div>
           </>
-        ) : <p role="status">正在檢查修課紀錄…</p>}
+        ) : <InlineLoading text="正在檢查修課紀錄…" />}
       </section>
     </main>
   );

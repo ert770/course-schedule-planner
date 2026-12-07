@@ -10,6 +10,7 @@
 //
 // 2026-11-22：所有學期一律直接列出。原本超過 15 門只先顯示最近 2 個學期、要按「顯示更早的課」，
 // 使用者要求拿掉收合；內容區本身可以捲動。
+import '../Loading/Loading.css';
 import { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { interactionsAPI } from '../../services/api';
@@ -134,7 +135,7 @@ export default function HistoryFeedbackModal({ data, mode = 'initial', onClose, 
             <button type="button" className="course-card-action" onClick={onClose} disabled={busy}>取消</button>
           )}
           <button type="button" className="course-card-action primary" onClick={() => submit(false)} disabled={busy}>
-            {busy ? '儲存中…' : '儲存'}
+            {busy ? <span className="loading-button-content"><span className="loading-spinner loading-spinner-on-primary" aria-hidden="true" />儲存中…</span> : '儲存'}
           </button>
         </div>
       </div>

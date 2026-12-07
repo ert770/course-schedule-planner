@@ -9,6 +9,7 @@ import './App.css';
 import { useLocation } from 'react-router-dom';
 import { getUserIdentity } from './utils/userIdentity';
 import { getInterestExplorationState } from './services/interestExplorationState';
+import { InlineLoading } from './components/Loading/Loading';
 
 const LoginPage = lazy(() => import('./pages/LoginPage'));
 // MyFCU 同步頁：打包版也要能用（2026-12-05）。頁面自己向後端確認模式，後端沒開這個功能時顯示不可用。
@@ -41,7 +42,7 @@ function ProtectedRoute({ children }) {
 
   if (!isLoggedIn) return <Navigate to="/login" replace />;
 
-  if (privacyLoading) return <div className="route-loading">正在確認資料使用設定…</div>;
+  if (privacyLoading) return <div className="route-loading"><InlineLoading text="正在確認資料使用設定…" /></div>;
 
   if (privacyStatus?.requiresAction && location.pathname !== '/privacy') {
     return <Navigate to="/privacy" replace />;
@@ -150,7 +151,7 @@ function App() {
       <ThemeProvider>
         <AuthProvider>
           <ScheduleProvider>
-            <Suspense fallback={<div className="route-loading" role="status">正在載入頁面…</div>}>
+            <Suspense fallback={<div className="route-loading"><InlineLoading text="正在載入頁面…" /></div>}>
               <AppRoutes />
             </Suspense>
           </ScheduleProvider>

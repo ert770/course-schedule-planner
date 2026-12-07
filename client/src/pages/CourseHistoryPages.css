@@ -46,3 +46,5 @@
 .history-result-stats span { color: var(--text-secondary); font-size: .77rem; }
 .history-result-stats strong { margin-top: 4px; font-size: 1.18rem; }
 .history-result .history-table-wrap { margin-bottom: 18px; }
+
+.history-import-progress { margin: 16px 0; display: flex; justify-content: center; }

@@ -17,11 +17,12 @@ import ChatMessageContent from '../components/Chat/ChatMessageContent';
 import ScheduleNotice from '../components/Schedule/ScheduleNotice';
 import PlanSwitcher from '../components/Schedule/PlanSwitcher';
 import HistoryFeedbackModal from '../components/Profile/HistoryFeedbackModal';
+import { StepProgress, SkeletonSchedule, SkeletonLines, TypingDots } from '../components/Loading/Loading';
 import { makeNotice, buildScheduleNotice, buildScheduleNoticeForPlan } from '../utils/scheduleNotice';
 import { applyAgentScheduleAction } from '../utils/applyAgentScheduleAction';
 import { describeAcceptOutcome, wasRecorded } from '../services/interactionLog';
 import { getUserIdentity } from '../utils/userIdentity';
-import { Send, Search, Loader2, Calendar, LayoutDashboard, Settings, Moon, Sun, CheckCircle2, Sparkles, Compass } from 'lucide-react';
+import { Send, Search, Calendar, LayoutDashboard, Settings, Moon, Sun, CheckCircle2, Sparkles, Compass } from 'lucide-react';
 
 import TopNav from '../components/Layout/TopNav';
 
@@ -269,9 +270,9 @@ function Dashboard({ user, userIdentity }) {
     const isLatest = beginScheduleGeneration();
     schedulingRef.current = true;
     setIsScheduling(true);
+    // 排課期間顯示分步進度，排完才收起（2026-12-07 使用者確認的等待畫面 A）。
     clearTimeout(planningToastTimer.current);
-    setPlanningToast(historyImported ? '正在依新修課紀錄排課…' : '正在規劃課表…');
-    planningToastTimer.current = setTimeout(() => setPlanningToast(''), 1000);
+    setPlanningToast(historyImported ? '正在依新修課紀錄排課' : '正在規劃你的課表');
     setScheduleNotice(null);
     try {
       const constraints = {
@@ -747,12 +748,10 @@ function Dashboard({ user, userIdentity }) {
       {/* Top Navbar */}
       <TopNav active="home" />
       {showHistorySyncToast && <HistorySyncToast />}
-      {planningToast && (
+      {planningToast && isScheduling && (
         <div className="history-sync-toast-position">
-          <section className="schedule-planning-toast" role="status" aria-atomic="true">
-            <Loader2 size={22} className="spin-animation" aria-hidden="true" />
-            <strong>{planningToast}</strong>
-          </section>
+          <StepProgress title={planningToast} hint="通常需要 5～10 秒"
+            steps={['讀取修課紀錄與畢業缺口', '找出你能修、不衝堂的課', '依偏好與評價計分', '產生方案並比較']} />
         </div>
       )}
 
@@ -898,7 +897,7 @@ function Dashboard({ user, userIdentity }) {
 
           </div>
 
-          {!scheduleLoading && ((!refreshingImportedSchedule && plans.length > 0) || sessionAvoidances.length > 0 || savedAvoidances.length > 0) && (
+          {!scheduleLoading && (
             <div className="schedule-plan-toolbar">
               {!refreshingImportedSchedule && (
                 <PlanSwitcher plans={plans} selectedPlanId={selectedPlanId} recommendedPlanId={recommendedPlanId}
@@ -912,7 +911,8 @@ function Dashboard({ user, userIdentity }) {
           {/* 載入完成時換一個新的節點：上方工具列與課表同時出現，既有節點不會被推動。 */}
           <div key={scheduleReady ? 'ready' : 'loading'} className="schedule-wrapper"
             aria-busy={isScheduling || refreshingImportedSchedule || scheduleLoading}>
-            {!refreshingImportedSchedule && <div id="schedule-grid-container">
+            {(scheduleLoading || refreshingImportedSchedule) && <SkeletonSchedule />}
+            {!refreshingImportedSchedule && !scheduleLoading && <div id="schedule-grid-container">
               <ScheduleGrid courses={schedule} onCourseClick={handleOpenDetail} onAlternativesClick={setAlternativesFor} />
             </div>}
             {!refreshingImportedSchedule && unscheduledSelections.length > 0 && (
@@ -945,7 +945,7 @@ function Dashboard({ user, userIdentity }) {
           </div>
 
           <div className="chat-messages" ref={chatScrollRef}>
-            {chatHistoryLoading && <p className="chat-history-status" role="status">正在載入對話…</p>}
+            {chatHistoryLoading && <SkeletonLines lines={3} label="正在載入對話…" />}
             {restoredChat?.failed && (
               <p className="chat-history-status" role="status">
                 暫時無法載入先前的對話。
@@ -990,10 +990,11 @@ function Dashboard({ user, userIdentity }) {
                 )}
               </div>
             ))}
-            {chatLoading && chatActivity.length > 0 && (
+            {chatLoading && (
               <div className="chat-message bot">
                 <div className="message-bubble">
                   <ChatActivity items={chatActivity} pending />
+                  <TypingDots text="助手正在處理…" />
                 </div>
               </div>
             )}

@@ -9,7 +9,7 @@ import { ACTIVE_TERM, normalizeSemesterLabel } from '../data/activeTerm.js';
 import { getPassedNonRequiredAttempts } from '../data/courseHistory.js';
 import { PRIVACY_RETENTION } from '../data/privacyPolicy.js';
 import { getCachedCourseCatalog } from './courseCatalogCache.js';
-import { getInteractionEventsForExport, hasPersonalizationConsent } from './interactionEventService.js';
+import { getHistoryFeedbackEvents, hasPersonalizationConsent } from './interactionEventService.js';
 import { getUserPreferences } from './memoryService.js';
 import { getCourseTagIndex } from './userTagVectorService.js';
 import { historyTagVectors, loadHistoryTagLookup } from './historicalCourseTagService.js';
@@ -61,17 +61,22 @@ function latestResponses(events, now) {
  */
 export async function getHistoryFeedbackCourses(identity, deps = {}) {
   const now = deps.now ? Number(deps.now()) : Date.now();
-  const consented = deps.loadConsent ? await deps.loadConsent(identity) : await hasPersonalizationConsent(identity);
+  // 五份資料互不相依，同時讀（2026-12-07：原本依序讀，冷啟動時開視窗要 4～5 秒）。
+  // 同意狀態一起讀；沒同意時其他結果直接丟掉，不回傳任何內容。
+  const loadEvents = deps.loadEvents ?? getHistoryFeedbackEvents;
+  const [consented, profile, courses, events, lookup] = await Promise.all([
+    deps.loadConsent ? deps.loadConsent(identity) : hasPersonalizationConsent(identity),
+    deps.loadProfile ? deps.loadProfile(identity) : getUserPreferences(identity),
+    deps.loadCourses ? deps.loadCourses() : getCachedCourseCatalog(),
+    loadEvents(identity),
+    (deps.loadHistoryLookup ?? (deps.loadCourses ? async () => new Map() : loadHistoryTagLookup))(),
+  ]);
   const base = { consented, term: { academicYear: ACTIVE_TERM.academicYear, semester: ACTIVE_TERM.semester } };
   if (!consented) return { ...base, groups: [], pendingCount: 0, excluded: { noTags: 0, notOfferedThisTerm: 0 } };
 
-  const profile = deps.loadProfile ? await deps.loadProfile(identity) : await getUserPreferences(identity);
-  const courses = deps.loadCourses ? await deps.loadCourses() : await getCachedCourseCatalog();
   const index = getCourseTagIndex(courses);
   const sections = currentSectionByCode(courses);
-  const events = deps.loadEvents ? await deps.loadEvents(identity) : await getInteractionEventsForExport(identity);
   const responses = latestResponses(events, now);
-  const lookup = await (deps.loadHistoryLookup ?? (deps.loadCourses ? async () => new Map() : loadHistoryTagLookup))();
   const archived = historyTagVectors(profile?.courseHistory ?? [], index, lookup);
 
   const excluded = { noTags: 0, notOfferedThisTerm: 0 };

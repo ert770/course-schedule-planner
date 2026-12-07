@@ -1,12 +1,15 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { useAuth } from '../contexts/useAuth';
-import { profileAPI, historyFeedbackAPI } from '../services/api';
+import { profileAPI, historyFeedbackAPI, graduationAPI } from '../services/api';
+import CreditRangeInput from '../components/Profile/CreditRangeInput';
+import { creditRangeFromProfile, creditRangePayload, validateCreditRange } from '../utils/creditRange';
 import HistoryFeedbackModal from '../components/Profile/HistoryFeedbackModal';
 import InterestQuestionnaire from '../components/Profile/InterestQuestionnaire';
 import StudentScopeEditor from '../components/Profile/StudentScopeEditor';
 import PreferenceJourneySteps, { PreferenceBackButton } from '../components/Layout/PreferenceJourneySteps';
-import { ArrowRight, Loader2 } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
+import { InlineLoading } from '../components/Loading/Loading';
 import { getUserIdentity } from '../utils/userIdentity';
 import './SetupPage.css';
 import {
@@ -14,10 +17,11 @@ import {
   startInterestExploration,
 } from '../services/interestExplorationState';
 
-// 「排課條件」一步已拿掉（2026-11-28 使用者決定）：學分與排課偏好在首頁設定，
-// 解除避開課程搬到首頁課表上方的避開清單。
+// 解除避開課程在首頁課表上方的避開清單。
 // 完成首次設定後多一個「課程探索」區塊（2026-12-03 使用者決定，原本在頁尾）。
-const setupSections = ['基本資料', '課程興趣'];
+// 「排課偏好與學分」放回首次設定、接在課程興趣之後（2026-12-07 使用者決定）；
+// 學分預設依 (畢業總學分 − 已修學分) ÷ 剩餘學期估算，首頁一樣可以再改。
+const setupSections = ['基本資料', '課程興趣', '排課偏好與學分'];
 const editSections = [...setupSections, '課程探索'];
 
 export default function SetupPage() {
@@ -30,11 +34,20 @@ export default function SetupPage() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyMessage, setHistoryMessage] = useState('');
   const personalizationGranted = privacyStatus?.consents?.personalization_learning?.granted === true;
+  // 進設定頁就先在背景讀回饋資料，按「填寫回饋」時通常已經讀好（2026-12-07）。
+  // 存檔後清掉，下次打開重讀，才看得到剛存的回答。
+  const historyPrefetch = useRef(null);
+  useEffect(() => {
+    if (!personalizationGranted || historyPrefetch.current) return;
+    historyPrefetch.current = historyFeedbackAPI.get().catch(() => null);
+  }, [personalizationGranted]);
   const openHistoryFeedback = async () => {
     setHistoryLoading(true);
     setHistoryMessage('');
     try {
-      const data = await historyFeedbackAPI.get();
+      const prefetched = historyPrefetch.current ? await historyPrefetch.current : null;
+      historyPrefetch.current = null;
+      const data = prefetched ?? await historyFeedbackAPI.get();
       const count = (data?.groups ?? []).reduce((sum, group) => sum + group.courses.length, 0);
       if (count === 0) setHistoryMessage('目前沒有可以回饋的選修、通識或系外修課紀錄。');
       else setHistoryFeedback(data);
@@ -78,6 +91,11 @@ export default function SetupPage() {
   const [saveError, setSaveError] = useState('');
 
   const [setupStep, setSetupStep] = useState(0);
+  const [tagGroups, setTagGroups] = useState([]);
+  const [creditFloor, setCreditFloor] = useState(12);
+  const [creditDraft, setCreditDraft] = useState(null);
+  const [creditSuggestion, setCreditSuggestion] = useState(null);
+  const [loadedCredit, setLoadedCredit] = useState(null);
 
   const goToStep = (step) => {
     setSetupStep(step);
@@ -111,6 +129,10 @@ export default function SetupPage() {
         if (Array.isArray(profile.selectedTags)) {
           setSelectedTags(new Set(profile.selectedTags));
         }
+        const range = creditRangeFromProfile(profile);
+        setCreditFloor(range.floor);
+        setCreditDraft(current => current ?? range.value);
+        setLoadedCredit(range.value);
         const savedSelections = Array.isArray(profile.interestSelections) ? profile.interestSelections : [];
         setTopicSelections(savedSelections);
         setSavedTopicSelections(savedSelections);
@@ -126,6 +148,41 @@ export default function SetupPage() {
     return () => { cancelled = true; };
   }, [userIdentity]);
 
+  // 排課偏好的選項與首頁左側同一份目錄。
+  useEffect(() => {
+    let cancelled = false;
+    profileAPI.getPreferenceTags()
+      .then(data => { if (!cancelled) setTagGroups(data.groups || []); })
+      .catch(() => { if (!cancelled) setTagGroups([]); });
+    return () => { cancelled = true; };
+  }, []);
+
+  // 建議學分：首次設定直接當預設；已設定過的人只顯示建議，保留自己存的值。
+  useEffect(() => {
+    if (userIdentity === null || !profileLoaded) return undefined;
+    let cancelled = false;
+    graduationAPI.creditSuggestion()
+      .then(data => {
+        if (cancelled || !data?.suggestion) return;
+        setCreditSuggestion(data.suggestion);
+        if (editing) return;
+        setCreditDraft(current => {
+          const floor = creditFloor;
+          const max = String(Math.max(data.suggestion.min, floor));
+          return { ...(current ?? { overload: false }), min: String(floor), max };
+        });
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [editing, userIdentity, profileLoaded, creditFloor]);
+
+  const togglePreferenceTag = tag => setSelectedTags(current => {
+    const next = new Set(current);
+    if (next.has(tag)) next.delete(tag);
+    else next.add(tag);
+    return next;
+  });
+
   const continueSetup = () => goToStep(setupStep + 1);
 
   const handleSubmit = () => {
@@ -136,10 +193,11 @@ export default function SetupPage() {
     persist(topicSelections);
   };
 
-  // 問答確認頁按下確認：直接保存（課程興趣是最後一步）。
+  // 問答確認頁按下確認：首次設定接著到「排課偏好與學分」；修改偏好時直接保存。
   const confirmTopics = (selections) => {
     setTopicSelections(selections);
-    persist(selections);
+    if (editing) persist(selections);
+    else goToStep(2);
   };
 
   const finishAfterSave = (wasSetupDone) => {
@@ -166,6 +224,12 @@ export default function SetupPage() {
 
   const persist = async (selections) => {
     const wasSetupDone = editing;
+    const creditError = creditDraft && validateCreditRange(creditDraft, creditFloor);
+    if (creditError) {
+      setSaveError(creditError);
+      goToStep(2);
+      return;
+    }
     setSaveError('');
     setGenerating(true);
     try {
@@ -177,6 +241,9 @@ export default function SetupPage() {
         enrolledPrograms: enrolledPrograms.split(/[、,，]/).map(value => value.trim()).filter(Boolean),
         avoidInstructors: avoidInstructors.split(/[、,，]/).map(value => value.trim()).filter(Boolean),
         selectedTags: [...selectedTags],
+        // 首次設定一定存學分；修改偏好時只有改過才送，不把頁面算出的值覆寫回去。
+        ...(creditDraft && (!wasSetupDone || JSON.stringify(creditDraft) !== JSON.stringify(loadedCredit))
+          ? creditRangePayload(creditDraft) : {}),
         ...(!wasSetupDone ? { initialSetupStage: 'schedule' } : {}),
         // 長期興趣只由課程主題問答保存（ADR-032）；舊的文字興趣欄位已移除。
         ...(selections !== savedTopicSelections ? {
@@ -240,15 +307,12 @@ export default function SetupPage() {
 
         <header className="preference-page-header">
           <h1>{editing ? '調整排課偏好' : '設定你的排課偏好'}</h1>
-          <p>{editing ? '直接選擇要修改的區塊，完成後保存。' : '先確認基本資料，再選課程興趣。'}</p>
+          <p>{editing ? '直接選擇要修改的區塊，完成後保存。' : '先確認基本資料，再選課程興趣、排課偏好與學分。'}</p>
         </header>
 
         {generating ? (
           <div className="setup-generating">
-            <div className="setup-generating-spinner">
-              <Loader2 size={48} className="spin-animation" />
-            </div>
-            <h2>正在保存偏好…</h2>
+            <InlineLoading text="正在保存偏好…" />
           </div>
         ) : (
           <div className="setup-content">
@@ -337,7 +401,39 @@ export default function SetupPage() {
               </div>
             )}
 
-            {setupStep === 2 && editing && (
+            {setupStep === 2 && (
+              <div className="setup-topic-section">
+                <div className="setup-section-box" id="setup-preference-section">
+                  <h3 className="setup-section-title">排課偏好</h3>
+                  <p className="history-feedback-hint">勾選你希望課表符合的條件，之後在首頁左側也可以隨時改。</p>
+                  <div className="setup-pref-checklist">
+                    {tagGroups.flatMap(group => group.tags).map(tag => (
+                      <label key={tag} className="setup-pref-check">
+                        <input type="checkbox" checked={selectedTags.has(tag)} onChange={() => togglePreferenceTag(tag)} />
+                        {tag.replace('#', '')}
+                      </label>
+                    ))}
+                    {tagGroups.length === 0 && <p className="history-feedback-hint">偏好選項載入中…</p>}
+                  </div>
+                </div>
+                <div className="setup-section-box" id="setup-credit-section">
+                  <h3 className="setup-section-title">這學期想修幾學分</h3>
+                  {creditSuggestion ? (
+                    <p className="history-feedback-hint" role="status">
+                      畢業還差 {creditSuggestion.remainingCredits} 學分、剩 {creditSuggestion.remainingSemesters} 個學期，
+                      平均每學期約 {creditSuggestion.average} 學分{editing ? '，可以參考這個數字調整。' : '，已幫你預設。'}
+                    </p>
+                  ) : (
+                    <p className="history-feedback-hint">沒有足夠的修課紀錄估算，先用一般的學分範圍，之後可以在首頁改。</p>
+                  )}
+                  {creditDraft && (
+                    <CreditRangeInput idPrefix="setup-credit" value={creditDraft} floor={creditFloor} onChange={setCreditDraft} />
+                  )}
+                </div>
+              </div>
+            )}
+
+            {setupStep === 3 && editing && (
               <div className="setup-topic-section">
                 <div className="setup-section-box" id="setup-exploration-section">
                   <h3 className="setup-section-title">課程探索</h3>
@@ -372,7 +468,7 @@ export default function SetupPage() {
               )}
               {!editing && setupStep < sections.length - 1 ? (
                 <button type="button" className="course-card-action primary" onClick={continueSetup} disabled={!profileLoaded || Boolean(profileError)}>
-                  繼續選課程興趣 <ArrowRight size={17} />
+                  {setupStep === 0 ? '繼續選課程興趣' : '繼續設定排課偏好'} <ArrowRight size={17} />
                 </button>
               ) : (
                 <button type="button" className="course-card-action primary setup-save-button" onClick={handleSubmit} disabled={!profileLoaded || Boolean(profileError)}>
@@ -411,7 +507,10 @@ export default function SetupPage() {
           data={historyFeedback}
           mode="edit"
           onClose={() => setHistoryFeedback(null)}
-          onSaved={({ saved }) => setHistoryMessage(saved > 0 ? `已更新 ${saved} 門課的喜好。` : '')}
+          onSaved={({ saved }) => {
+            setHistoryMessage(saved > 0 ? `已更新 ${saved} 門課的喜好。` : '');
+            historyPrefetch.current = historyFeedbackAPI.get().catch(() => null);
+          }}
         />
       )}
     </div>

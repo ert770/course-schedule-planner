@@ -6,6 +6,7 @@ import { planHistoryByName } from '../utils/historyNameDedup';
 import { useAuth } from '../contexts/useAuth';
 import PreferenceJourneySteps from '../components/Layout/PreferenceJourneySteps';
 import './CourseHistoryPages.css';
+import { StepProgress } from '../components/Loading/Loading';
 
 const rowReviewReasons = {
   course_identity_missing: '缺少課程編碼及修讀班級名稱',
@@ -150,6 +151,8 @@ export default function ControlledHistoryMockPage({ onboarding = false }) {
   return <main className="history-page history-sync-page">
     {onboarding ? <PreferenceJourneySteps current={2} /> : <Link className="history-back" to="/">← 返回首頁</Link>}
     <header className="history-heading"><div><span className="history-eyebrow">MYFCU SYNC</span><h1>{localPreview ? 'MyFCU 本機修課紀錄預覽' : realPublic ? 'MyFCU 公開登入頁：唯讀測試' : mode === 'mock' ? '歷年修課紀錄匯入：本機模擬' : '受控瀏覽器：確認模式中'}</h1><p>依照以下步驟完成本次修課紀錄同步。</p></div></header>
+    {importing && <div className="history-import-progress"><StepProgress title="正在匯入 MyFCU 修課紀錄" hint="依修課紀錄筆數，約需 10～30 秒，請不要關閉這個頁面"
+      steps={['讀取 MyFCU 修課紀錄', '比對課號與學期', '判定畢業學分分類', '寫入你的修課紀錄']} stepMs={4000} /></div>}
     {onboarding && !importing && <p className="history-actions"><Link className="history-button" to="/setup" replace>略過匯入，先設定偏好</Link></p>}
     <ol className="history-steps" aria-label="同步流程"><li className={!id ? 'is-active' : 'is-done'}><span>1</span>閱讀說明</li><li className={id && !result ? 'is-active' : result ? 'is-done' : ''}><span>2</span>登入與擷取</li><li className={result ? 'is-active' : ''}><span>3</span>查看結果</li></ol>
     <section className="history-card history-sync-card"><div className="history-card-heading"><div><h2>同步說明</h2><p>開始前請先閱讀資料使用方式。</p></div></div>

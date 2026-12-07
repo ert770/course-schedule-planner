@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { authAPI } from '../../services/api';
+import { InlineLoading } from '../Loading/Loading';
 
 const GRADE_CHAR = { 1: '一', 2: '二', 3: '三', 4: '四', 5: '五' };
 
@@ -44,7 +45,7 @@ export default function StudentScopeEditor({ initial, onApply, onCancel }) {
   }));
 
   if (loadError) return <p className="schedule-notice error" role="alert">{loadError}</p>;
-  if (!options) return <p role="status">正在載入系所選項…</p>;
+  if (!options) return <InlineLoading text="正在載入系所選項…" />;
 
   return (
     <div className="setup-scope-editor" style={{ display: 'grid', gap: '12px', marginTop: '12px' }}>

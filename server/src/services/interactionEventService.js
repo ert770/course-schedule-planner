@@ -123,6 +123,27 @@ async function loadByIdempotencyKey(subjectId, canonicalId, idempotencyKey) {
   return rows.map(row => rowToEvent(row, canonicalId));
 }
 
+// 一次查出整批冪等鍵對應的既有事件（2026-12-07，取代逐筆查詢）。
+async function loadByIdempotencyKeys(subjectId, canonicalId, keys) {
+  const unique = [...new Set(keys)];
+  const byKey = new Map();
+  if (unique.length === 0) return byKey;
+  if (useMemoryStore()) {
+    for (const key of unique) byKey.set(key, await loadByIdempotencyKey(subjectId, canonicalId, key));
+    return byKey;
+  }
+  const rows = await queryRows(
+    `SELECT * FROM Interaction_Events WHERE subject_id = ? AND idempotency_key IN (${unique.map(() => '?').join(', ')})`,
+    [subjectId, ...unique]
+  );
+  for (const row of rows) {
+    const event = rowToEvent(row, canonicalId);
+    const key = row.idempotency_key ?? event.idempotencyKey;
+    byKey.set(key, [...(byKey.get(key) ?? []), event]);
+  }
+  return byKey;
+}
+
 function isDuplicateKeyError(err) {
   return err?.code === 'ER_DUP_ENTRY' || err?.errno === 1062;
 }
@@ -353,6 +374,34 @@ async function insertEvent(subjectId, event) {
   });
 }
 
+// 整批寫入：同一個交易裡只鎖一次 subject、只查一次同意，再用一句多列 INSERT 寫入。
+// 任何一筆撞到冪等鍵，整個交易回滾，由呼叫端改走逐筆寫入。
+async function insertEvents(subjectId, events) {
+  if (useMemoryStore()) {
+    for (const event of events) await insertEvent(subjectId, event);
+    return;
+  }
+  const rows = events.map(event => {
+    const occurredAt = new Date(event.timestamp);
+    return { occurredAt, params: insertParams(subjectId, event, occurredAt, expiryFrom(event.timestamp)) };
+  });
+  const latest = rows.reduce((max, row) => (row.occurredAt > max ? row.occurredAt : max), rows[0].occurredAt);
+  const [columns, values] = INSERT_EVENT_SQL.split(/VALUES/u);
+  const placeholder = values.trim();
+  await withTransaction(async connection => {
+    assertWritable(await readSubjectState(subjectId, connection));
+    await assertCurrentlyConsented(subjectId, connection);
+    await connection.execute(
+      'UPDATE Privacy_Subject_State SET last_active_at = ?, updated_at = ? WHERE subject_id = ?',
+      [toMysqlDate(latest), toMysqlDate(latest), subjectId]
+    );
+    await connection.execute(
+      `${columns}VALUES ${rows.map(() => placeholder).join(', ')}`,
+      rows.flatMap(row => row.params)
+    );
+  });
+}
+
 export async function hasPersonalizationConsent(identity) {
   // enforcement 關閉的環境沒有 consent 資料可讀。此時**不記錄**，與「使用者
   // 沒有同意」一致——寧可少一批開發期的雜訊事件，也不要累積無法追溯 consent
@@ -526,6 +575,13 @@ export async function recordInteractionEvents(identity, inputs = [], options = {
   const exposureCache = new Map();
   const batchOptions = withBatchProfileCache(identity, options);
 
+  // 2026-12-07：歷史修課回饋一次送十幾筆，原本每筆依序做「查冪等鍵＋開交易寫入」，
+  // 對遠端 MySQL 約 7 次往返，測試帳號每筆約 1 秒。改成三段：
+  //   1. 逐筆建立事件、驗證來源（Profile 已整批快取，不碰資料庫）；
+  //   2. 一次查出整批的冪等鍵；
+  //   3. 一個交易寫入全部。整批寫入失敗（例如並行請求撞到同一個冪等鍵）時，
+  //      退回原本的逐筆寫入，錯誤分類與冪等判定完全照舊。
+  const slots = [];
   for (const draft of drafts) {
     let event;
     try {
@@ -557,12 +613,12 @@ export async function recordInteractionEvents(identity, inputs = [], options = {
         },
       });
     } catch (err) {
-      results.push({
+      slots.push({ result: {
         actionId: draft?.actionId ?? null,
         eventType: draft?.eventType ?? null,
         status: 'rejected',
         errors: [err.message],
-      });
+      } });
       continue;
     }
 
@@ -572,60 +628,85 @@ export async function recordInteractionEvents(identity, inputs = [], options = {
       try {
         await assertProvenance(identity, event, exposureCache, batchOptions);
       } catch (err) {
-        results.push({
+        slots.push({ result: {
           actionId: event.actionId, eventType: event.eventType, status: 'rejected', errors: [err.message],
-        });
+        } });
         continue;
       }
     }
+    slots.push({ event });
+  }
 
-    const existing = await loadByIdempotencyKey(subjectId, identity.canonicalId, event.idempotencyKey);
+  const existingByKey = await loadByIdempotencyKeys(
+    subjectId, identity.canonicalId, slots.filter(slot => slot.event).map(slot => slot.event.idempotencyKey),
+  );
+  // 同一批裡重複的冪等鍵：後面那筆要對照前面那筆，跟原本逐筆寫入時看到的結果一樣。
+  const acceptedByKey = new Map();
+  const pending = [];
+  for (const slot of slots) {
+    const { event } = slot;
+    if (!event) continue;
+    const existing = [...(existingByKey.get(event.idempotencyKey) ?? []), ...(acceptedByKey.get(event.idempotencyKey) ?? [])];
     const resolution = resolveIdempotentAppend(existing, event);
     if (resolution.status !== 'append') {
-      results.push({ actionId: event.actionId, eventType: event.eventType, status: resolution.status });
+      slot.result = { actionId: event.actionId, eventType: event.eventType, status: resolution.status };
       continue;
     }
-
     try {
       event.tagInterestSnapshot = await buildServerTagInterestSnapshot(identity, event, batchOptions);
-      await insertEvent(subjectId, event);
-      results.push({ actionId: event.actionId, eventType: event.eventType, status: 'append' });
     } catch (snapshotError) {
       if (snapshotError instanceof TypeError) {
-        results.push({
-          actionId: event.actionId,
-          eventType: event.eventType,
-          status: 'rejected',
-          errors: [snapshotError.message],
-        });
-        continue;
-      }
-      if (isDuplicateKeyError(snapshotError)) {
-        // Concurrent requests can still race after the application idempotency check.
-        const winner = await loadByIdempotencyKey(subjectId, identity.canonicalId, event.idempotencyKey);
-        // 快照已由 server 填入；schema validator 會拒絕任何帶快照的輸入，
-        // 因此做冪等 payload 比較時先移除 server-owned 欄位。
-        const { tagInterestSnapshot: _serverSnapshot, ...comparableInput } = event;
-        const resolved = resolveIdempotentAppend(winner, comparableInput);
-        results.push({
-          actionId: event.actionId,
-          eventType: event.eventType,
-          status: resolved.status === 'append' ? 'duplicate' : resolved.status,
-        });
-        continue;
-      }
-      if (snapshotError instanceof SubjectWithdrawnError || snapshotError instanceof ConsentRevokedError) {
-        results.push({
-          actionId: event.actionId,
-          eventType: event.eventType,
-          status: 'rejected',
-          errors: [snapshotError.message],
-        });
+        slot.result = { actionId: event.actionId, eventType: event.eventType, status: 'rejected', errors: [snapshotError.message] };
         continue;
       }
       throw snapshotError;
     }
+    const { tagInterestSnapshot: _serverSnapshot, ...comparable } = event;
+    acceptedByKey.set(event.idempotencyKey, [...(acceptedByKey.get(event.idempotencyKey) ?? []), comparable]);
+    pending.push(slot);
   }
+
+  let batchWritten = false;
+  if (pending.length > 1) {
+    try {
+      await insertEvents(subjectId, pending.map(slot => slot.event));
+      batchWritten = true;
+    } catch {
+      batchWritten = false;
+    }
+  }
+  for (const slot of pending) {
+    const { event } = slot;
+    if (batchWritten) {
+      slot.result = { actionId: event.actionId, eventType: event.eventType, status: 'append' };
+      continue;
+    }
+    try {
+      await insertEvent(subjectId, event);
+      slot.result = { actionId: event.actionId, eventType: event.eventType, status: 'append' };
+    } catch (insertError) {
+      if (isDuplicateKeyError(insertError)) {
+        // Concurrent requests can still race after the application idempotency check.
+        const winner = await loadByIdempotencyKey(subjectId, identity.canonicalId, event.idempotencyKey);
+        // 快照已由 server 填入；schema validator 會拒絕任何帶快照的輸入，
+        // 因此做冪等 payload 比較時先移除 server-owned 欄位。
+        const { tagInterestSnapshot: _snapshot, ...comparableInput } = event;
+        const resolved = resolveIdempotentAppend(winner, comparableInput);
+        slot.result = {
+          actionId: event.actionId,
+          eventType: event.eventType,
+          status: resolved.status === 'append' ? 'duplicate' : resolved.status,
+        };
+        continue;
+      }
+      if (insertError instanceof SubjectWithdrawnError || insertError instanceof ConsentRevokedError) {
+        slot.result = { actionId: event.actionId, eventType: event.eventType, status: 'rejected', errors: [insertError.message] };
+        continue;
+      }
+      throw insertError;
+    }
+  }
+  results.push(...slots.map(slot => slot.result));
 
   const recorded = results.filter(result => result.status === 'append').length;
   if (recorded > 0) {
@@ -764,6 +845,34 @@ export async function countRecentEvents(identity, sinceHoursAgo) {
 export async function wouldExceedDailyQuota(identity, incomingCount, limit) {
   const recent = await countRecentEvents(identity, 24);
   return recent + incomingCount > limit;
+}
+
+// 歷史修課回饋視窗只需要「每門課最後一次回答」（2026-12-07）。原本借用本人匯出，
+// 會把每次排課寫入的曝光事件（含大型 exposure_json）一起讀回來再丟掉。
+// 只讀 history_course_feedback 的四個欄位，回傳 `{ eventType, timestamp, course, interestFeedback }`。
+export async function getHistoryFeedbackEvents(identity) {
+  if (!isPrivacyEnforcementEnabled()) return [];
+  const subjectId = deriveSubjectId(identity.canonicalId);
+  if (useMemoryStore()) {
+    return memoryStore.events
+      .filter(row => row.subjectId === subjectId && row.eventType === INTERACTION_EVENT_TYPES.HISTORY_COURSE_FEEDBACK)
+      .map(row => rowToEvent(row, identity.canonicalId));
+  }
+  if (!isMysqlConfigured()) return [];
+  const rows = await queryRows(
+    `SELECT occurred_at, catalog_course_code, interest_feedback_json FROM Interaction_Events
+     WHERE subject_id = ? AND event_type = ?`,
+    [subjectId, INTERACTION_EVENT_TYPES.HISTORY_COURSE_FEEDBACK]
+  );
+  return rows.map(row => {
+    const feedback = row.interest_feedback_json;
+    return {
+      eventType: INTERACTION_EVENT_TYPES.HISTORY_COURSE_FEEDBACK,
+      timestamp: new Date(row.occurred_at).toISOString(),
+      course: { catalogCourseCode: row.catalog_course_code },
+      interestFeedback: typeof feedback === 'string' ? JSON.parse(feedback) : feedback,
+    };
+  });
 }
 
 // 本人匯出。刻意不含 `subject_id` 與 `idempotencyKey`——前者是分析用的內部識別碼，

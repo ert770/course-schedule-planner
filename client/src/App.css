@@ -791,3 +791,16 @@
 
 /* 載入失敗時的「重試」：文字連結樣式，放在說明句後面（2026-12-04） */
 .link-button { margin-left: 6px; padding: 0; border: none; background: none; color: var(--text-accent); font: inherit; text-decoration: underline; cursor: pointer; }
+
+/* 備選視窗：課名看課程內容、右側替換（2026-12-07） */
+.alternatives-dialog { width: 480px; }
+.alternatives-hint { margin: 0; font-size: 0.8rem; color: var(--text-secondary); }
+.alternatives-row { display: flex; align-items: stretch; gap: 8px; }
+.alternatives-list .alternatives-name { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.alternatives-title { font-weight: 600; }
+.alternatives-meta { font-size: 0.78rem; color: var(--text-secondary); }
+.alternatives-list .alternatives-swap { width: auto; flex: none; text-align: center; padding: 0 16px; }
+.alternatives-detail-layer { position: relative; z-index: 1100; }
+
+/* 方案區沒有方案時的說明（2026-12-07 常駐顯示） */
+.schedule-plan-empty { cursor: default; color: var(--text-secondary); font-weight: 500; }

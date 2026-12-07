@@ -43,7 +43,16 @@ function collapseReason(item) {
 }
 
 export default function PlanSwitcher({ plans = [], selectedPlanId, recommendedPlanId, planDiversity, onSelectPlan }) {
-  if (plans.length === 0) return null;
+  // 方案區常駐顯示（2026-12-07 使用者要求）：還沒有方案時說明怎麼產生，不整塊消失。
+  if (plans.length === 0) {
+    return (
+      <div className="plan-switcher plan-switcher-empty" id="plan-switcher">
+        <span className="schedule-plan-button schedule-plan-empty" role="note">
+          方案：按「套用偏好排課」產生多個方案
+        </span>
+      </div>
+    );
+  }
 
   const selected = plans.find(plan => plan.id === selectedPlanId) ?? plans[0];
   const collapsed = Array.isArray(planDiversity?.collapsed) ? planDiversity.collapsed : [];

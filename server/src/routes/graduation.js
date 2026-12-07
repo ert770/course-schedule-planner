@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { getAll } from '../db/database.js';
 import {
   buildGraduationPlanning,
+  suggestSemesterCredits,
   resolveRequiredCredits,
 } from '../data/graduationPlanning.js';
 import { normalizeDepartment } from '../utils/text.js';
@@ -398,6 +399,22 @@ async function handleGraduation(req, res) {
   }
 }
 
+// 首次設定的建議學分（2026-12-07）：只算總學分缺口，不跑整份畢業進度與推薦課。
+router.get('/credit-suggestion', requireIdentity, requireServiceConsent, async (req, res) => {
+  try {
+    const profile = await getUserPreferences(req.identity);
+    const planning = buildGraduationPlanning({ ...profile, department: normalizeDepartment(profile?.department) });
+    const floor = Number(profile?.targetCreditsMin) || 12;
+    const suggestion = suggestSemesterCredits(planning, { floor });
+    res.json({
+      suggestion,
+      reason: suggestion ? null : planning.warnings?.[0] ?? '資料不足，無法估算建議學分。',
+    });
+  } catch (err) {
+    console.error('Credit suggestion error:', err.message);
+    res.status(500).json({ error: '無法估算建議學分。' });
+  }
+});
 router.get('/me', requireIdentity, requireServiceConsent, handleGraduation);
 router.get('/:studentId', requireIdentity, requireServiceConsent, handleGraduation);
 

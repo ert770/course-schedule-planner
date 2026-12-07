@@ -9,6 +9,7 @@
 // 作答邏輯在 `utils/interestQuestionnaireDraft.js`（有單元測試）。
 import { useEffect, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
+import { InlineLoading } from '../Loading/Loading';
 import { profileAPI } from '../../services/api';
 import './InterestQuestionnaire.css';
 import {
@@ -234,7 +235,7 @@ export default function InterestQuestionnaire({ scope, savedSelections = [], sav
           <>
             <p className="interest-quiz-hint">{card.direction.title}</p>
             <h4 className="interest-quiz-question">{card.data?.question ?? '你想先接觸哪些主題？'}（可複選）</h4>
-            {loading && <p className="interest-followup-loading" role="status"><Loader2 size={18} className="spin-animation" /> 正在準備細項…</p>}
+            {loading && <InlineLoading className="interest-followup-loading" text="正在準備細項…" />}
             {error && <p className="interest-quiz-error" role="alert">{error}</p>}
             {!loading && !error && !card.data?.options.length && <p className="interest-quiz-note">目前沒有可選的具體主題。</p>}
             <div className="interest-quiz-options interest-quiz-options-scroll">
@@ -451,7 +452,7 @@ export default function InterestQuestionnaire({ scope, savedSelections = [], sav
       <div className="interest-quiz" id="interest-questionnaire" data-phase="group" data-group={group}>
         {header(`第 ${groupIndex + 1}／${QUESTION_GROUPS.length} 題・${GROUP_LABELS[group]}`)}
         {loading && !current ? (
-          <p className="interest-followup-loading"><Loader2 size={18} className="spin-animation" /> 正在準備題目…</p>
+          <InlineLoading className="interest-followup-loading" text="正在準備題目…" />
         ) : error && !current ? (
           <p className="interest-quiz-error" role="alert">{error}</p>
         ) : current ? (

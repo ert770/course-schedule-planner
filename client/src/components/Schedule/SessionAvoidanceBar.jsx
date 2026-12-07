@@ -22,7 +22,7 @@ export default function SessionAvoidanceBar({ avoidances = [], savedAvoidances =
   const [restoreError, setRestoreError] = useState('');
   const sessionList = Array.isArray(avoidances) ? avoidances : [];
   const savedList = Array.isArray(savedAvoidances) ? savedAvoidances : [];
-  if (sessionList.length === 0 && savedList.length === 0) return null;
+  // 避開清單常駐顯示（2026-12-07 使用者要求），沒有項目時打開會看到說明。
 
   // `status` 不是 `applied` 的項目**不得**顯示成「已避開」。必修衝突時那門課
   // 其實還在課表上，說成已避開就是畫面跟課表自相矛盾。

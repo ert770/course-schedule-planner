@@ -104,6 +104,23 @@ export function buildGraduationPlanning(profile = {}, activeTerm = ACTIVE_TERM) 
   };
 }
 
+// 首次設定的預設學分（2026-12-07 使用者要求）：(畢業總學分 − 已修學分) ÷ 剩餘學期，無條件進位。
+// 下限是年級最低學分（floor），上限一般 25；範圍取「平均值～平均值＋3」。
+// 缺畢業總學分、修課紀錄或剩餘學期時回 null，前端沿用原本的預設範圍。
+export function suggestSemesterCredits(planning, { floor = 12, ceiling = 25 } = {}) {
+  const totalRequired = Number(planning?.totalRequired);
+  const totalEarned = Number(planning?.totalEarned);
+  const semesters = Number(planning?.remainingSemesters);
+  if (!planning?.courseHistoryAvailable || !(totalRequired > 0) || !Number.isFinite(totalEarned) || !(semesters > 0)) {
+    return null;
+  }
+  const remainingCredits = Math.max(0, totalRequired - totalEarned);
+  const average = Math.ceil(remainingCredits / semesters);
+  const min = Math.min(Math.max(average, floor), ceiling);
+  const max = Math.min(Math.max(average + 3, min), ceiling);
+  return { min, max, average, remainingCredits, remainingSemesters: semesters, totalRequired, totalEarned };
+}
+
 export default {
   GRADUATION_BUCKETS,
   toCreditBreakdown,

@@ -10,6 +10,7 @@ import TopNav from '../components/Layout/TopNav';
 import CourseActions, { CourseActionsProvider } from '../components/CourseCard/CourseActions';
 import CourseDetailModal from '../components/CourseCard/CourseDetailModal';
 import './GraduationPage.css';
+import { SkeletonCards } from '../components/Loading/Loading';
 
 // `GET /api/graduation/:studentId` 的學分類別 key 對應中文標題。
 const CREDIT_CATEGORY_LABELS = {
@@ -66,8 +67,8 @@ export default function GraduationPage() {
 
   if (loading) {
     return (
-      <div className="layout-container" id="graduation-page" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', background: 'var(--bg-primary)', color: 'var(--text-secondary, #64748b)', fontSize: '1.1rem' }}>
-        載入中...
+      <div className="layout-container" id="graduation-page" style={{ padding: '32px', background: 'var(--bg-primary)', minHeight: '100vh' }}>
+        <div style={{ maxWidth: '960px', margin: '0 auto' }}><SkeletonCards count={4} label="正在載入畢業進度…" /></div>
       </div>
     );
   }

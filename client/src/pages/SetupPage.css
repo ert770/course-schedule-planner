@@ -34,3 +34,8 @@
 /* 設定頁的保存按鈕用綠色，與問答裡藍色的「下一題」區分（2026-11-28） */
 .course-card-action.primary.setup-save-button { background: #16a34a; border-color: #16a34a; color: #fff; }
 .course-card-action.primary.setup-save-button:hover:not(:disabled) { background: #15803d; border-color: #15803d; }
+
+/* 首次設定的排課偏好與學分（2026-12-07） */
+#setup-preference-section, #setup-credit-section { margin-bottom: 16px; }
+.setup-pref-checklist { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 16px; margin-top: 10px; }
+.setup-pref-check { display: flex; align-items: center; gap: 8px; font-size: 0.92rem; cursor: pointer; }

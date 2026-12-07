@@ -12,6 +12,7 @@ import { formatCourseGradeLevel } from '../utils/courseGradeLevel';
 
 import TopNav from '../components/Layout/TopNav';
 import './SearchPage.css';
+import { InlineLoading } from '../components/Loading/Loading';
 const GRADE_CLASS_MAP = {
   '1': ['資訊一甲', '資訊一乙', '資訊一丙', '合'],
   '2': ['資訊二甲', '資訊二乙', '資訊二丙', '資訊二丁', '合'],
@@ -493,9 +494,9 @@ export default function SearchPage() {
           {resultError && <div className="search-action-notice error" role="alert">{resultError}</div>}
           
           {showingWatchlist && watchlistLoading ? (
-            <div className="no-results" role="status">正在載入關注課程…</div>
+            <div className="no-results"><InlineLoading text="正在載入關注課程…" /></div>
           ) : isSearching && displayCourses.length === 0 ? (
-            <div className="no-results" role="status">正在搜尋課程…</div>
+            <div className="no-results"><InlineLoading text="正在搜尋課程…" /></div>
           ) : displayCourses.length === 0 && !resultError ? (
             <div className="no-results" style={{ color: 'var(--text-secondary)' }}>
               {emptyMessage}

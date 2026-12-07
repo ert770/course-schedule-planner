@@ -11,6 +11,7 @@ import {
 } from '../services/interestExplorationState';
 import { hasPersonalizationConsent, newUuid } from '../services/interactionLog';
 import './InterestExplorationPage.css';
+import { InlineLoading } from '../components/Loading/Loading';
 
 // 建立英文標籤到中文的翻譯字典
 const tagTranslationDict = {
@@ -193,7 +194,7 @@ export default function InterestExplorationPage() {
     ? previous.filter(code => code !== courseCode) : [...previous, courseCode]);
 
   if (loading) {
-    return <main className="interest-exploration-page"><div className="interest-exploration-loading"><Loader2 className="spin-animation" />正在準備探索課程…</div></main>;
+    return <main className="interest-exploration-page"><div className="interest-exploration-loading"><InlineLoading text="正在準備探索課程…" /></div></main>;
   }
 
   return (
