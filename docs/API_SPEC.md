@@ -2186,6 +2186,27 @@ Git checkout 隨附離線向量索引 `server/simulation-runs/course-exploration
 
 ## Graduation
 
+### `GET /api/graduation/credit-suggestion`
+
+首次設定「排課偏好與學分」的建議學分（2026-12-07）。需登入並同意服務處理。只算總學分缺口，不跑整份畢業進度。
+
+計算：`(畢業總學分 − 已修學分) ÷ 剩餘學期`，無條件進位。範圍取「平均值～平均值＋3」，下限為年級最低學分（`targetCreditsMin`，預設 12），上限 25。
+
+回應：
+
+```json
+{
+  "suggestion": {
+    "min": 17, "max": 20, "average": 17,
+    "remainingCredits": 82, "remainingSemesters": 5,
+    "totalRequired": 128, "totalEarned": 46
+  },
+  "reason": null
+}
+```
+
+缺修課紀錄、畢業總學分或剩餘學期時，`suggestion` 為 `null`，`reason` 說明原因；前端沿用原本的學分範圍。
+
 ### `GET /api/graduation/me`
 
 Uses the authenticated session identity. Legacy `/api/graduation/:studentId` 暫時保留，

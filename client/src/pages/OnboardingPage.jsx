@@ -6,6 +6,7 @@ import { useAuth } from '../contexts/useAuth';
 import { privacyAPI } from '../services/api';
 import { consentChoicesFromStatus, consentChoicesToPayload } from '../services/privacyConsentAdapter';
 import './OnboardingPage.css';
+import { InlineLoading } from '../components/Loading/Loading';
 
 const optionalUses = [
   {
@@ -104,7 +105,7 @@ export default function OnboardingPage() {
           </div>
         </div>
 
-        {loading && <p className="preference-consent-status" role="status">正在讀取你的資料使用設定…</p>}
+        {loading && <InlineLoading className="preference-consent-status" text="正在讀取你的資料使用設定…" />}
         {error && (
           <div className="preference-consent-status" role="alert">
             <p>{error}</p>

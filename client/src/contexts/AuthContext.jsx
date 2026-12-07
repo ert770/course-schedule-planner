@@ -107,6 +107,8 @@ export function AuthProvider({ children }) {
     if (identity !== null) {
       localStorage.removeItem(userKey(identity, 'onboarded'));
       localStorage.removeItem(userKey(identity, 'setupDone'));
+      // 方案存在 localStorage（2026-12-07）；共用電腦登出後不留給下一個人看。
+      localStorage.removeItem(`schedulePlans:${identity}`);
     }
     setUser(null);
     setPrivacyStatus(null);

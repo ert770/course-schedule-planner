@@ -72,3 +72,20 @@ test('HFS-3 未同意個人化學習時不列任何課', async () => {
   assert.deepEqual(result.groups, []);
   assert.equal(result.pendingCount, 0);
 });
+
+test('回饋視窗只讀 history_course_feedback 事件，五份資料同時讀（2026-12-07）', async () => {
+  const { getHistoryFeedbackCourses } = await import('../src/services/historyFeedbackService.js');
+  const order = [];
+  const slow = (name, value) => async () => { order.push(`${name}:start`); await new Promise(r => setTimeout(r, 20)); order.push(`${name}:end`); return value; };
+  const result = await getHistoryFeedbackCourses({ canonicalId: 'T1' }, {
+    loadConsent: slow('consent', true),
+    loadProfile: slow('profile', { courseHistory: [] }),
+    loadCourses: slow('courses', []),
+    loadEvents: slow('events', []),
+    loadHistoryLookup: slow('lookup', new Map()),
+  });
+  assert.equal(result.consented, true);
+  // 全部開始之後才有任何一個結束，代表沒有依序等待。
+  const firstEnd = order.findIndex(item => item.endsWith(':end'));
+  assert.equal(order.slice(0, firstEnd).length, 5, order.join(' '));
+});

@@ -20,6 +20,7 @@ import '../App.css';
 
 import TopNav from '../components/Layout/TopNav';
 import './ExplorePage.css';
+import { InlineLoading, SkeletonCards } from '../components/Loading/Loading';
 const EMPTY_REASON_TEXT = {
   'no-course-history': '目前沒有你的修課紀錄，無法從已修課程出發探索。',
   'no-available-favorite': '你修過的課目前都沒有可比較的課程資料，暫時無法當作探索起點。',
@@ -307,7 +308,10 @@ export default function ExplorePage() {
         {error && <div className="search-action-notice error">{error}</div>}
 
         {loading ? (
-          <div className="no-results">{profileMode ? '正在比對你的修課與興趣…' : '正在比對課名、課程說明與主題…'}</div>
+          <div>
+            <InlineLoading text={profileMode ? '正在比對你的修課與興趣…' : '正在比對課名、課程說明與主題…'} />
+            <div style={{ marginTop: '16px' }}><SkeletonCards count={3} label="正在載入探索結果…" /></div>
+          </div>
         ) : data && !hasStart ? (
           <div className="no-results">
             {EMPTY_REASON_TEXT[data.emptyReason] || '目前沒有可用的探索起點。'}

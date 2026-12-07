@@ -92,7 +92,11 @@ export const authAPI = {
 };
 
 // Graduation API
-export const graduationAPI = { get: () => request('/graduation/me') };
+export const graduationAPI = {
+  get: () => request('/graduation/me'),
+  // 首次設定的建議學分：(畢業總學分 − 已修學分) ÷ 剩餘學期（2026-12-07）。
+  creditSuggestion: () => request('/graduation/credit-suggestion'),
+};
 
 // Chat API
 export const chatAPI = {

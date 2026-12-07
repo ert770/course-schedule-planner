@@ -6,6 +6,7 @@ import { useSchedule } from '../contexts/useSchedule';
 import { profileAPI, scheduleAPI } from '../services/api';
 import { buildScheduleNotice } from '../utils/scheduleNotice';
 import { getUserIdentity } from '../utils/userIdentity';
+import { StepProgress } from '../components/Loading/Loading';
 
 export default function FirstSchedulePage() {
   const { user, isSetupDone, markSetupDone } = useAuth();
@@ -73,7 +74,10 @@ export default function FirstSchedulePage() {
               <button type="button" className="course-card-action primary" onClick={() => { setError(''); setAttempt(value => value + 1); }}>重新排課</button>
             </div>
           </>
-        ) : <p role="status">正在依照修課紀錄與偏好規劃課表…</p>}
+        ) : (
+          <StepProgress title="正在依照修課紀錄與偏好規劃課表" hint="第一次排課通常需要 10 秒左右"
+            steps={['讀取修課紀錄與畢業缺口', '找出你能修、不衝堂的課', '依偏好與課程興趣計分', '產生方案並比較']} />
+        )}
       </section>
     </main>
   );

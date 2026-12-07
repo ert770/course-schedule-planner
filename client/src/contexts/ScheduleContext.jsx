@@ -136,8 +136,8 @@ function clearStoredAvoidances(identity) {
 }
 
 // 這次排課的全部方案（2026-12-04）。資料庫只存畫面上那一份課表（Saved_Schedules），
-// 其他方案與方案說明原本只在記憶體裡，重新整理就消失。存在 sessionStorage：
-// 同一個分頁重新整理後還原；關掉分頁、換瀏覽器或換裝置就不保留（使用者選的做法 a）。
+// 其他方案與方案說明原本只在記憶體裡，重新整理就消失。2026-12-07 改存 localStorage：
+// 同一個瀏覽器隔天打開還在；換瀏覽器或換裝置不保留（使用者選 A，不存資料庫）。登出時清掉。
 // 還原時要求已存課表與存下時畫面上的課表相同，否則代表課表已被別處更新，不還原舊方案。
 const PLAN_STORAGE_PREFIX = 'schedulePlans:';
 
@@ -151,7 +151,7 @@ function scheduleKeyOf(courses) {
 
 function readStoredPlans(identity) {
   try {
-    const raw = sessionStorage.getItem(planStorageKey(identity));
+    const raw = localStorage.getItem(planStorageKey(identity));
     const parsed = raw ? JSON.parse(raw) : null;
     return parsed && Array.isArray(parsed.plans) && parsed.plans.length ? parsed : null;
   } catch {
@@ -161,8 +161,8 @@ function readStoredPlans(identity) {
 
 function writeStoredPlans(identity, value) {
   try {
-    if (value) sessionStorage.setItem(planStorageKey(identity), JSON.stringify(value));
-    else sessionStorage.removeItem(planStorageKey(identity));
+    if (value) localStorage.setItem(planStorageKey(identity), JSON.stringify(value));
+    else localStorage.removeItem(planStorageKey(identity));
   } catch {
     // 寫不進去（容量或隱私模式）就只少了重新整理後的還原，方案本身仍在記憶體裡。
   }
@@ -566,7 +566,7 @@ export function ScheduleProvider({ children }) {
     };
   }, [commitPlanOverrides, commitSavedAvoidances, privacyLoading, privacyStatus?.requiresAction, replaceSchedule, userIdentity, user?.watchlist]);
 
-  // 方案或畫面上的課表一變就同步到 sessionStorage；載入中不寫，否則帳號重置時的空狀態會先把它清掉。
+  // 方案或畫面上的課表一變就同步到 localStorage；載入中不寫，否則帳號重置時的空狀態會先把它清掉。
   useEffect(() => {
     if (loading || userIdentity === null) return;
     if (!rawPlans.length) {
